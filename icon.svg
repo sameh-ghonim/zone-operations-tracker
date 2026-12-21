@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="110" fill="#e60000"/>
+  <circle cx="256" cy="256" r="170" fill="#ffffff"/>
+  <path d="M155 260 L220 325 L360 180"
+        fill="none"
+        stroke="#e60000"
+        stroke-width="42"
+        stroke-linecap="round"
+        stroke-linejoin="round"/>
+  <text x="256" y="425"
+        font-family="Arial"
+        font-size="42"
+        font-weight="bold"
+        text-anchor="middle"
+        fill="#ffffff">ZONE OPS</text>
+</svg>

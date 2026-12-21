@@ -1,4 +1,6 @@
-const CACHE_NAME = "zone-operations-v1";
+
+const CACHE_NAME = "zone-operations-v2";
+
 const APP_FILES = [
   "./",
   "./manifest.json"
@@ -8,8 +10,13 @@ self.addEventListener("install", event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then(cache => cache.addAll(APP_FILES))
-      .then(() => self.skipWaiting())
   );
+});
+
+self.addEventListener("message", event => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", event => {

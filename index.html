@@ -305,5 +305,34 @@ if("serviceWorker" in navigator){
  });
 }
 </script>
+ 
+<div id="updateBanner" style="
+  display:none;
+  position:fixed;
+  bottom:15px;
+  left:12px;
+  right:12px;
+  z-index:99999;
+  background:#222;
+  color:white;
+  padding:15px;
+  border-radius:10px;
+  box-shadow:0 3px 15px #0004;
+  text-align:center;
+">
+  <div style="margin-bottom:10px">
+    A new version is available.
+  </div>
+  <button id="updateNowBtn" style="
+    background:#e60000;
+    color:white;
+    border:0;
+    padding:10px 20px;
+    border-radius:7px;
+    font-weight:bold;
+    width:auto;
+  ">Update now</button>
+</div>
+
 </body>
 </html>

@@ -31,10 +31,18 @@ button:hover{background:var(--dark-red)}button.secondary{background:#555}
 .hidden{display:none}
 .visit{background:#fffafa;border:1px solid #f0dada;padding:12px;border-radius:9px;margin:10px 0}
 .small{color:var(--muted);font-size:13px}
-@media(max-width:600px){main{padding:10px}.card{padding:14px}header{font-size:19px}}
+.update-banner{position:sticky;top:0;z-index:1000;background:#1f1f1f;color:#fff;padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;box-shadow:0 4px 14px #00000028;border-bottom:3px solid var(--red)}
+.update-banner.hidden{display:none}
+.update-banner span{font-size:15px;font-weight:bold}
+.update-banner button{width:auto;margin:0;padding:9px 16px;font-size:14px}
+@media(max-width:600px){main{padding:10px}.card{padding:14px}header{font-size:19px}.update-banner button{width:100%}}
 </style>
 </head>
 <body>
+<div id="pwaUpdateBanner" class="update-banner hidden" role="status" aria-live="polite">
+ <span>A new version is available.</span>
+ <button id="pwaUpdateBtn" type="button" onclick="applyPwaUpdate()">Update now</button>
+</div>
 <header>Zone Operations Tracker</header>
 <main>
 <section id="login" class="card">
@@ -92,7 +100,7 @@ button:hover{background:var(--dark-red)}button.secondary{background:#555}
 <button onclick="addVisit()">Create Visit</button>
 <p id="addMsg"></p>
 </div>
-<div class="card"><h2>Visits</h2><div id="visitsList">Loading...</div></div>
+<div class="card" id="visitsSection"><h2>Visits</h2><div id="visitsList">Loading...</div></div>
 </section>
 <section id="frontline" class="hidden"><div class="card">
 <h2>Exact Visit Search</h2>
@@ -208,7 +216,7 @@ function handleDateFilterChange(){
  applyDashboardFilters();
 }
 function applyDashboardFilters(){updateDashboard();renderVisits("visitsList",false);}
-function filterVisits(status){selectedStatus=status;updateDashboard();renderVisits("visitsList",false);}
+function filterVisits(status){selectedStatus=status;updateDashboard();renderVisits("visitsList",false);document.getElementById("visitsSection").scrollIntoView({behavior:"smooth",block:"start"});}
 function renderVisits(target,isTech){
  const el=document.getElementById(target);el.innerHTML="";
  let visibleVisits=visits;
@@ -297,96 +305,70 @@ function safe(value){
 db.auth.getSession().then(async({data})=>{if(data.session)await startApp();});
 </script>
 <script>
+let pwaRegistration = null;
+let pwaWaitingWorker = null;
+let pwaRefreshing = false;
+let pwaFallbackTimer = null;
 
-<script>
-if ("serviceWorker" in navigator) {
-  let refreshing = false;
-  const hadController = !!navigator.serviceWorker.controller;
+function showPwaUpdateBanner(worker){
+ pwaWaitingWorker = worker || (pwaRegistration && pwaRegistration.waiting) || null;
+ const banner = document.getElementById("pwaUpdateBanner");
+ if(banner)banner.classList.remove("hidden");
+}
 
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (hadController && !refreshing) {
-      refreshing = true;
-      window.location.reload();
+function trackInstallingWorker(worker){
+ if(!worker)return;
+ worker.addEventListener("statechange",()=>{
+  if(worker.state==="installed"&&navigator.serviceWorker.controller){
+   showPwaUpdateBanner(worker);
+  }
+ });
+}
+
+function applyPwaUpdate(){
+ const btn = document.getElementById("pwaUpdateBtn");
+ if(btn){btn.disabled=true;btn.textContent="Updating...";}
+ const worker = pwaWaitingWorker || (pwaRegistration && pwaRegistration.waiting);
+ if(worker){
+  worker.postMessage({type:"SKIP_WAITING"});
+  clearTimeout(pwaFallbackTimer);
+  pwaFallbackTimer = setTimeout(()=>{
+   if(!pwaRefreshing){
+    pwaRefreshing = true;
+    window.location.reload();
+   }
+  },1800);
+ }else{
+  window.location.reload();
+ }
+}
+
+if("serviceWorker" in navigator){
+ navigator.serviceWorker.addEventListener("controllerchange",()=>{
+  if(pwaRefreshing)return;
+  pwaRefreshing = true;
+  clearTimeout(pwaFallbackTimer);
+  window.location.reload();
+ });
+
+ window.addEventListener("load",()=>{
+  navigator.serviceWorker.register("./service-worker.js")
+   .then(reg=>{
+    console.log("PWA Ready");
+    pwaRegistration = reg;
+    if(reg.waiting&&navigator.serviceWorker.controller){
+     showPwaUpdateBanner(reg.waiting);
     }
-  });
-
-  window.addEventListener("load", async () => {
-    try {
-      const registration = await navigator.serviceWorker.register(
-        "./service-worker.js"
-      );
-
-      function showUpdate() {
-        const banner = document.getElementById("updateBanner");
-        const button = document.getElementById("updateNowBtn");
-
-        banner.style.display = "block";
-
-        button.onclick = () => {
-          if (registration.waiting) {
-            registration.waiting.postMessage({
-              type: "SKIP_WAITING"
-            });
-          }
-        };
-      }
-
-      if (registration.waiting && navigator.serviceWorker.controller) {
-        showUpdate();
-      }
-
-      registration.addEventListener("updatefound", () => {
-        const newWorker = registration.installing;
-
-        newWorker.addEventListener("statechange", () => {
-          if (
-            newWorker.state === "installed" &&
-            navigator.serviceWorker.controller
-          ) {
-            showUpdate();
-          }
-        });
-      });
-
-      await registration.update();
-
-      console.log("PWA Update System Ready");
-    } catch (error) {
-      console.error("PWA Update Error:", error);
+    if(reg.installing){
+     trackInstallingWorker(reg.installing);
     }
-  });
+    reg.addEventListener("updatefound",()=>{
+     trackInstallingWorker(reg.installing);
+    });
+   })
+   .catch(error=>console.error("PWA Error:",error));
+ });
 }
 </script>
-
-</script>
- 
-<div id="updateBanner" style="
-  display:none;
-  position:fixed;
-  bottom:15px;
-  left:12px;
-  right:12px;
-  z-index:99999;
-  background:#222;
-  color:white;
-  padding:15px;
-  border-radius:10px;
-  box-shadow:0 3px 15px #0004;
-  text-align:center;
-">
-  <div style="margin-bottom:10px">
-    A new version is available.
-  </div>
-  <button id="updateNowBtn" style="
-    background:#e60000;
-    color:white;
-    border:0;
-    padding:10px 20px;
-    border-radius:7px;
-    font-weight:bold;
-    width:auto;
-  ">Update now</button>
-</div>
-
 </body>
 </html>

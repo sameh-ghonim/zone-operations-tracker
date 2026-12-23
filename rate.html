@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+ <meta charset="UTF-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <meta name="robots" content="noindex">
+ <meta name="theme-color" content="#e60000">
+ <title>تقييم الزيارة</title>
+ <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+ <style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#f7f7f8;color:#242424;font-family:Arial,sans-serif;padding:20px}
+  .card{max-width:420px;margin:30px auto;background:#fff;border:1px solid #e8e8e8;border-radius:14px;padding:22px;text-align:center}
+  h1{color:#e60000;font-size:24px;margin-top:0}
+  #stars{direction:ltr;display:flex;justify-content:center;margin:16px 0}
+  #stars button{background:none;border:0;color:#f5b400;font-size:42px;padding:4px 7px;cursor:pointer}
+  textarea,#send{width:100%;font-size:16px;padding:12px;border-radius:8px;margin-top:10px}
+  textarea{border:1px solid #d8d8d8;min-height:90px}
+  #send{background:#e60000;color:#fff;border:0;font-weight:bold}
+  #send:disabled{opacity:.6}
+ </style>
+</head>
+<body>
+<main class="card">
+ <h1>تقييم الزيارة</h1>
+ <p>ما مدى رضاك عن الزيارة؟<br><small dir="ltr">How was your visit?</small></p>
+ <div id="stars"></div>
+ <textarea id="comment" maxlength="1000" placeholder="ملاحظاتك (اختياري)"></textarea>
+ <button id="send" type="button">إرسال التقييم</button>
+ <p id="message" role="status"></p>
+</main>
+<script>
+"use strict";
+const db=window.supabase.createClient(
+ "https://joqfkugwvpvofvczgklg.supabase.co",
+ "sb_publishable_XYFCMhD_ZLdFAJeyK5JD9w_CmlRrrqx",
+ {auth:{persistSession:false,autoRefreshToken:false,storageKey:"rating-page"}}
+);
+const token=new URLSearchParams(location.search).get("t");
+const send=document.getElementById("send");
+const stars=document.getElementById("stars");
+let rating=0;
+
+function say(text){document.getElementById("message").textContent=text;}
+
+/* a random number kept on this phone, used for the one-rating-a-day rule */
+function deviceId(){
+ try{
+  let id=localStorage.getItem("rating-device");
+  if(!id){
+   id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+   localStorage.setItem("rating-device",id);
+  }
+  return id;
+ }catch(error){
+  return null;
+ }
+}
+
+for(let n=1;n<=5;n++){
+ const star=document.createElement("button");
+ star.type="button";
+ star.textContent="☆";
+ star.setAttribute("aria-label",n+" / 5");
+ star.onclick=()=>{
+  rating=n;
+  [...stars.children].forEach((b,i)=>b.textContent=i<n?"★":"☆");
+ };
+ stars.append(star);
+}
+
+if(!token){
+ send.disabled=true;
+ say("الرابط غير صحيح.");
+}
+
+send.onclick=async()=>{
+ if(!rating){say("اختار عدد النجوم الأول.");return;}
+ const device=deviceId();
+ if(!device){say("افتح الرابط في المتصفح العادي (مش الوضع الخاص).");return;}
+ send.disabled=true;
+ say("جاري الإرسال...");
+ try{
+  const {error}=await db.rpc("submit_device_rating",{
+   p_token:token,
+   p_rating:rating,
+   p_comment:document.getElementById("comment").value.trim()||null,
+   p_device_id:device
+  });
+  if(!error){say("شكرًا لتقييمك!");return;}
+  if(/already sent a rating today/i.test(error.message)){say("تم إرسال تقييم من هذا الموبايل النهارده.");return;}
+  if(/QR code/i.test(error.message)){say("الكود ده اتستخدم قبل كده أو انتهت صلاحيته.");return;}
+  say("الإرسال ما نجحش، حاول تاني.");
+ }catch(error){
+  say("مفيش اتصال بالإنترنت، حاول تاني.");
+ }
+ send.disabled=false;
+};
+</script>
+</body>
+</html>

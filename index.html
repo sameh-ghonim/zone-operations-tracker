@@ -2,79 +2,186 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
- <link rel="manifest" href="./manifest.json">
+ <meta charset="UTF-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
  <meta name="theme-color" content="#e60000">
  <meta name="mobile-web-app-capable" content="yes">
  <meta name="apple-mobile-web-app-capable" content="yes">
- <meta charset="UTF-8">
- <meta name="viewport" content="width=device-width, initial-scale=1">
+ <link rel="manifest" href="./manifest.json">
  <title>Zone Operations Tracker</title>
+
  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<style>
-*{box-sizing:border-box}
-:root{--red:#e60000;--dark-red:#b80000;--light-red:#fff0f0;--page:#f7f7f8;--white:#fff;--text:#242424;--muted:#707070;--border:#e8e8e8}
-body{margin:0;background:var(--page);color:var(--text);font-family:Arial,sans-serif}
-header{background:var(--red);color:white;padding:19px;font-size:21px;font-weight:bold;box-shadow:0 2px 8px #00000015}
-main{max-width:950px;margin:20px auto;padding:12px}
-.card{background:var(--white);padding:18px;border-radius:12px;margin-bottom:15px;border:1px solid var(--border);box-shadow:0 2px 8px #00000008}
-h2{color:var(--red);margin-top:0}
-input,select,textarea,button{width:100%;padding:12px;margin:7px 0;border:1px solid #d8d8d8;border-radius:8px;font-size:15px}
-input:focus,select:focus,textarea:focus{outline:2px solid #e6000030;border-color:var(--red)}
-button{background:var(--red);color:white;border:0;font-weight:bold;cursor:pointer;transition:background .2s}
-button:hover{background:var(--dark-red)}
-button.secondary{background:#555}
-button:disabled{opacity:.65;cursor:wait}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
-.stat{background:var(--light-red);border:1px solid #ffdada;padding:15px;border-radius:10px;text-align:center;cursor:pointer;transition:transform .15s,box-shadow .15s}
-.stat:hover{transform:translateY(-2px);box-shadow:0 3px 10px #00000012}
-.stat.active{outline:2px solid var(--red);background:#ffe3e3}
-.stat b{display:block;color:var(--red);font-size:25px;margin-top:7px}
-.filter-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:end}
-.filter-row label{font-size:13px;color:var(--muted)}
-.filter-row input,.filter-row select{margin-top:4px}
-.hidden{display:none}
-.visit{background:#fffafa;border:1px solid #f0dada;padding:12px;border-radius:9px;margin:10px 0}
-.small{color:var(--muted);font-size:13px}
-.update-banner{position:sticky;top:0;z-index:1000;background:#1f1f1f;color:#fff;padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;box-shadow:0 4px 14px #00000028;border-bottom:3px solid var(--red)}
-.update-banner.hidden{display:none}
-.update-banner span{font-size:15px;font-weight:bold}
-.update-banner button{width:auto;margin:0;padding:9px 16px;font-size:14px}
-@media(max-width:600px){
- main{padding:10px}
- .card{padding:14px}
- header{font-size:19px}
- .update-banner button{width:100%}
-}
-</style>
  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+
+ <style>
+ *{box-sizing:border-box}
+ :root{
+  --red:#e60000;
+  --dark-red:#b80000;
+  --light-red:#fff0f0;
+  --page:#f7f7f8;
+  --white:#fff;
+  --text:#242424;
+  --muted:#707070;
+  --border:#e8e8e8;
+ }
+ body{
+  margin:0;
+  background:var(--page);
+  color:var(--text);
+  font-family:Arial,sans-serif;
+ }
+ header{
+  background:var(--red);
+  color:white;
+  padding:19px;
+  font-size:21px;
+  font-weight:bold;
+  box-shadow:0 2px 8px #00000015;
+ }
+ main{
+  max-width:950px;
+  margin:20px auto;
+  padding:12px;
+ }
+ .card{
+  background:var(--white);
+  padding:18px;
+  border-radius:12px;
+  margin-bottom:15px;
+  border:1px solid var(--border);
+  box-shadow:0 2px 8px #00000008;
+ }
+ h2{color:var(--red);margin-top:0}
+ input,select,textarea,button{
+  width:100%;
+  padding:12px;
+  margin:7px 0;
+  border:1px solid #d8d8d8;
+  border-radius:8px;
+  font-size:15px;
+ }
+ input:focus,select:focus,textarea:focus{
+  outline:2px solid #e6000030;
+  border-color:var(--red);
+ }
+ button{
+  background:var(--red);
+  color:white;
+  border:0;
+  font-weight:bold;
+  cursor:pointer;
+ }
+ button:hover{background:var(--dark-red)}
+ button.secondary{background:#555}
+ button:disabled{opacity:.65;cursor:wait}
+ .grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(140px,1fr));
+  gap:10px;
+ }
+ .stat{
+  background:var(--light-red);
+  border:1px solid #ffdada;
+  padding:15px;
+  border-radius:10px;
+  text-align:center;
+  cursor:pointer;
+ }
+ .stat.active{
+  outline:2px solid var(--red);
+  background:#ffe3e3;
+ }
+ .stat b{
+  display:block;
+  color:var(--red);
+  font-size:25px;
+  margin-top:7px;
+ }
+ .filter-row{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+  gap:8px;
+  align-items:end;
+ }
+ .filter-row label{
+  font-size:13px;
+  color:var(--muted);
+ }
+ .hidden{display:none!important}
+ .visit{
+  background:#fffafa;
+  border:1px solid #f0dada;
+  padding:12px;
+  border-radius:9px;
+  margin:10px 0;
+ }
+ .small{color:var(--muted);font-size:13px}
+ .update-banner{
+  position:sticky;
+  top:0;
+  z-index:1000;
+  background:#1f1f1f;
+  color:#fff;
+  padding:12px 18px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  flex-wrap:wrap;
+  box-shadow:0 4px 14px #00000028;
+  border-bottom:3px solid var(--red);
+ }
+ .update-banner button{
+  width:auto;
+  margin:0;
+  padding:9px 16px;
+ }
+ #visitQrCode{
+  display:flex;
+  justify-content:center;
+  padding:15px;
+ }
+ @media(max-width:600px){
+  main{padding:10px}
+  .card{padding:14px}
+  header{font-size:19px}
+  .update-banner button{width:100%}
+ }
+ </style>
 </head>
+
 <body>
 
-<div id="pwaUpdateBanner" class="update-banner hidden" role="status" aria-live="polite">
+<div id="pwaUpdateBanner" class="update-banner hidden">
  <span>A new version is available.</span>
- <button id="pwaUpdateBtn" type="button" onclick="applyPwaUpdate()">Update now</button>
+ <button id="pwaUpdateBtn" onclick="applyPwaUpdate()">Update now</button>
 </div>
 
 <header>Zone Operations Tracker</header>
 
 <main>
+
 <section id="login" class="card">
  <h2>Login</h2>
  <input id="email" type="email" placeholder="Email">
  <input id="password" type="password" placeholder="Password">
- <button onclick="login()">Login</button>
+ <button id="loginBtn" onclick="login()">Login</button>
  <p id="loginMsg"></p>
 </section>
 
 <section id="app" class="hidden">
+
  <div class="card">
   <b id="welcome"></b>
   <button class="secondary" onclick="logout()">Logout</button>
  </div>
 
  <section id="operations" class="hidden">
+
   <div class="card">
    <h2>Dashboard</h2>
+
    <div class="filter-row">
     <div>
      <label for="dateFilter">Date Filter</label>
@@ -87,10 +194,12 @@ button:disabled{opacity:.65;cursor:wait}
       <option value="custom">Custom Date Range</option>
      </select>
     </div>
+
     <div id="customDateStartWrap" class="hidden">
      <label for="customDateStart">Start Date</label>
      <input id="customDateStart" type="date" onchange="applyDashboardFilters()">
     </div>
+
     <div id="customDateEndWrap" class="hidden">
      <label for="customDateEnd">End Date</label>
      <input id="customDateEnd" type="date" onchange="applyDashboardFilters()">
@@ -118,27 +227,33 @@ button:disabled{opacity:.65;cursor:wait}
 
   <div class="card">
    <h2>Add Visit</h2>
+
    <input id="customer" placeholder="Customer">
    <input id="compound" placeholder="Compound">
+
    <select id="type">
     <option>Installation</option>
     <option>Technical Support</option>
     <option>Maintenance</option>
     <option>VIP Support</option>
    </select>
+
    <input id="technician" placeholder="Technician name">
    <input id="technicianId" placeholder="Technician account ID (optional)">
    <input id="requestId" placeholder="Request ID">
    <input id="visitDate" type="date">
    <input id="visitTime" type="time">
    <input id="sla" type="number" value="24" placeholder="SLA hours">
+
    <select id="priority">
     <option>Normal</option>
     <option>High</option>
     <option>VIP</option>
    </select>
+
    <input id="equipment" placeholder="Equipment reference (optional)">
    <textarea id="description" placeholder="Description"></textarea>
+
    <button onclick="addVisit()">Create Visit</button>
    <p id="addMsg"></p>
   </div>
@@ -147,16 +262,19 @@ button:disabled{opacity:.65;cursor:wait}
    <h2>Visits</h2>
    <div id="visitsList">Loading...</div>
   </div>
+
  </section>
 
  <section id="frontline" class="hidden">
   <div class="card">
    <h2>Exact Visit Search</h2>
-   <input id="searchId" placeholder="Visit ID OR Request ID">
+   <input id="searchId" placeholder="Enter Visit ID or Request ID">
+
    <select id="searchType">
     <option value="request">Search by Request ID</option>
     <option value="visit">Search by Visit ID</option>
    </select>
+
    <button onclick="searchVisit()">Search</button>
    <div id="searchResult"></div>
   </div>
@@ -167,20 +285,25 @@ button:disabled{opacity:.65;cursor:wait}
    <h2>My Assigned Visits</h2>
    <button onclick="loadVisits()">Refresh</button>
    <div id="techVisits"></div>
+
    <div id="visitQrBox" class="card hidden">
-  <h3>Customer Satisfaction QR</h3>
-  <p>Ask the customer to scan this QR code and rate the visit.</p>
-  <div id="visitQrCode"></div>
-  <button class="secondary" onclick="document.getElementById('visitQrBox').classList.add('hidden')">Close</button>
-</div>
+    <h3>Customer Satisfaction QR</h3>
+    <p>Ask the customer to scan this QR code and rate the visit.</p>
+    <div id="visitQrCode"></div>
+    <button class="secondary" onclick="document.getElementById('visitQrBox').classList.add('hidden')">Close</button>
+   </div>
   </div>
  </section>
+
 </section>
 </main>
 
 <script>
+"use strict";
+
 const SUPABASE_URL = "https://joqfkugwvpvofvczgklg.supabase.co";
 const SUPABASE_KEY = "sb_publishable_XYFCMhD_ZLdFAJeyK5JD9w_CmlRrrqx";
+
 const db = window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 
 let profile = null;
@@ -188,80 +311,165 @@ let visits = [];
 let selectedStatus = "ALL";
 
 function msg(id,text){
- document.getElementById(id).textContent=text;
+ const el=document.getElementById(id);
+ if(el)el.textContent=text;
 }
+
+function safe(value){
+ return String(value??"").replace(/[&<>"']/g,c=>({
+  "&":"&amp;",
+  "<":"&lt;",
+  ">":"&gt;",
+  '"':"&quot;",
+  "'":"&#39;"
+ }[c]));
+}
+
+/* CUSTOMER SATISFACTION */
+
 const ratingToken = new URLSearchParams(window.location.search).get("rate");
 
 if(ratingToken){
- document.body.innerHTML = `
-  <div class="card" style="max-width:500px;margin:40px auto;padding:25px;text-align:center">
-   <h2>Customer Satisfaction</h2>
-   <p>Please rate your visit</p>
-   <div id="ratingStars" style="font-size:36px;margin:20px">
-    ${[1,2,3,4,5].map(n=>`<button type="button" onclick="selectRating(${n})" style="font-size:30px;background:none;border:0;color:#f5b400">☆</button>`).join("")}
+
+ document.body.innerHTML=`
+  <main>
+   <div class="card" style="max-width:500px;margin:40px auto;text-align:center">
+    <h2>Customer Satisfaction</h2>
+    <p>Please rate your visit</p>
+
+    <div id="ratingStars" style="font-size:36px;margin:20px">
+     ${[1,2,3,4,5].map(n=>
+      `<button type="button" onclick="selectRating(${n})"
+       style="font-size:30px;background:none;border:0;color:#f5b400">☆</button>`
+     ).join("")}
+    </div>
+
+    <textarea id="ratingComment" placeholder="Your comment (optional)"></textarea>
+    <button id="submitRating" onclick="submitRating()">Submit Rating</button>
+    <p id="ratingMsg"></p>
    </div>
-   <textarea id="ratingComment" placeholder="Your comment (optional)" style="width:100%;min-height:100px"></textarea>
-   <button id="submitRating" onclick="submitRating()">Submit Rating</button>
-   <p id="ratingMsg"></p>
-  </div>`;
+  </main>
+ `;
 
- window.selectedRating = 0;
+ window.selectedRating=0;
 
- window.selectRating = function(n){
+ window.selectRating=function(n){
   window.selectedRating=n;
   document.querySelectorAll("#ratingStars button").forEach((b,i)=>{
    b.textContent=i<n?"★":"☆";
   });
  };
 
- window.submitRating = async function(){
+ window.submitRating=async function(){
+
   if(!window.selectedRating){
-   document.getElementById("ratingMsg").textContent="Please select a rating.";
+   msg("ratingMsg","Please select a rating.");
    return;
   }
+
   const button=document.getElementById("submitRating");
   button.disabled=true;
-  const {error}=await db.rpc("submit_visit_rating",{
-   p_token:ratingToken,
-   p_rating:window.selectedRating,
-   p_comment:document.getElementById("ratingComment").value.trim()||null
-  });
-  document.getElementById("ratingMsg").textContent=
-   error?"Submission failed: "+error.message:"Thank you for your feedback!";
-  if(error)button.disabled=false;
+
+  try{
+   const {error}=await db.rpc("submit_visit_rating",{
+    p_token:ratingToken,
+    p_rating:window.selectedRating,
+    p_comment:document.getElementById("ratingComment").value.trim()||null
+   });
+
+   msg("ratingMsg",error
+    ?"Submission failed: "+error.message
+    :"Thank you for your feedback!");
+
+   if(error)button.disabled=false;
+
+  }catch(error){
+   msg("ratingMsg","Submission failed: "+error.message);
+   button.disabled=false;
+  }
  };
 }
+
+/* LOGIN */
+
 async function login(){
+
+ const button=document.getElementById("loginBtn");
+ button.disabled=true;
  msg("loginMsg","Signing in...");
- const {data,error}=await db.auth.signInWithPassword({
-  email:document.getElementById("email").value.trim(),
-  password:document.getElementById("password").value
- });
- if(error){msg("loginMsg",error.message);return;}
- await startApp();
+
+ try{
+  const {data,error}=await db.auth.signInWithPassword({
+   email:document.getElementById("email").value.trim(),
+   password:document.getElementById("password").value
+  });
+
+  if(error){
+   msg("loginMsg",error.message);
+   return;
+  }
+
+  await startApp();
+
+ }catch(error){
+  msg("loginMsg",error.message);
+
+ }finally{
+  button.disabled=false;
+ }
 }
 
+/* START APPLICATION */
+
 async function startApp(){
- const {data,error}=await db.rpc("get_my_profile");
- if(error){msg("loginMsg",error.message);return;}
 
- profile=data;
- document.getElementById("login").classList.add("hidden");
- document.getElementById("app").classList.remove("hidden");
- document.getElementById("welcome").textContent=(profile.display_name||profile.email)+" — "+profile.role;
+ try{
+  const {data,error}=await db.rpc("get_my_profile");
 
- document.getElementById("operations").classList.add("hidden");
- document.getElementById("frontline").classList.add("hidden");
- document.getElementById("technicianArea").classList.add("hidden");
+  if(error){
+   msg("loginMsg",error.message);
+   return;
+  }
 
- if(profile.role==="zone_leader"||profile.role==="second_line"){
-  document.getElementById("operations").classList.remove("hidden");
-  await loadVisits();
- }else if(profile.role==="front_line"){
-  document.getElementById("frontline").classList.remove("hidden");
- }else if(profile.role==="technician"){
-  document.getElementById("technicianArea").classList.remove("hidden");
-  await loadVisits();
+  if(!data){
+   msg("loginMsg","Profile not found.");
+   return;
+  }
+
+  profile=Array.isArray(data)?data[0]:data;
+
+  if(!profile){
+   msg("loginMsg","Profile not found.");
+   return;
+  }
+
+  document.getElementById("login").classList.add("hidden");
+  document.getElementById("app").classList.remove("hidden");
+
+  document.getElementById("welcome").textContent=
+   (profile.display_name||profile.email)+" — "+profile.role;
+
+  document.getElementById("operations").classList.add("hidden");
+  document.getElementById("frontline").classList.add("hidden");
+  document.getElementById("technicianArea").classList.add("hidden");
+
+  if(profile.role==="zone_leader"||profile.role==="second_line"){
+   document.getElementById("operations").classList.remove("hidden");
+   await loadVisits();
+
+  }else if(profile.role==="front_line"){
+   document.getElementById("frontline").classList.remove("hidden");
+
+  }else if(profile.role==="technician"){
+   document.getElementById("technicianArea").classList.remove("hidden");
+   await loadVisits();
+
+  }else{
+   msg("loginMsg","Your account role is not recognized.");
+  }
+
+ }catch(error){
+  msg("loginMsg",error.message);
  }
 }
 
@@ -270,18 +478,34 @@ async function logout(){
  location.reload();
 }
 
-async function loadVisits(){
- const {data,error}=await db.rpc("list_visits");
- if(error){alert(error.message);return;}
- visits=data||[];
+/* LOAD VISITS */
 
- if(profile.role==="zone_leader"||profile.role==="second_line"){
-  updateDashboard();
-  renderVisits("visitsList",false);
- }else{
-  renderVisits("techVisits",true);
+async function loadVisits(){
+
+ try{
+  const {data,error}=await db.rpc("list_visits");
+
+  if(error){
+   alert(error.message);
+   return;
+  }
+
+  visits=data||[];
+
+  if(profile.role==="zone_leader"||profile.role==="second_line"){
+   updateDashboard();
+   renderVisits("visitsList",false);
+
+  }else if(profile.role==="technician"){
+   renderVisits("techVisits",true);
+  }
+
+ }catch(error){
+  alert("Unable to load visits: "+error.message);
  }
 }
+
+/* DATE FILTERS */
 
 function localDateString(date){
  const y=date.getFullYear();
@@ -291,19 +515,28 @@ function localDateString(date){
 }
 
 function getDateBounds(){
+
  const mode=document.getElementById("dateFilter").value;
  const today=new Date();
  const todayText=localDateString(today);
 
  if(mode==="all")return {start:null,end:null};
- if(mode==="today")return {start:todayText,end:todayText};
+
+ if(mode==="today"){
+  return {start:todayText,end:todayText};
+ }
 
  if(mode==="week"){
   const start=new Date(today);
   start.setDate(start.getDate()-((start.getDay()+6)%7));
+
   const end=new Date(start);
   end.setDate(end.getDate()+6);
-  return {start:localDateString(start),end:localDateString(end)};
+
+  return {
+   start:localDateString(start),
+   end:localDateString(end)
+  };
  }
 
  if(mode==="month"){
@@ -315,6 +548,7 @@ function getDateBounds(){
 
  if(mode==="quarter"){
   const firstMonth=Math.floor(today.getMonth()/3)*3;
+
   return {
    start:localDateString(new Date(today.getFullYear(),firstMonth,1)),
    end:localDateString(new Date(today.getFullYear(),firstMonth+3,0))
@@ -324,28 +558,44 @@ function getDateBounds(){
  const start=document.getElementById("customDateStart").value;
  const end=document.getElementById("customDateEnd").value;
 
- if(!start||!end)return {error:"Choose both a start date and an end date."};
- if(start>end)return {error:"Start Date cannot be after End Date."};
+ if(!start||!end){
+  return {error:"Choose both a start date and an end date."};
+ }
+
+ if(start>end){
+  return {error:"Start Date cannot be after End Date."};
+ }
 
  return {start,end};
 }
 
 function getDateFilteredVisits(){
+
  const bounds=getDateBounds();
- if(bounds.error)return {items:[],error:bounds.error};
+
+ if(bounds.error){
+  return {items:[],error:bounds.error};
+ }
 
  return {
   items:visits.filter(v=>{
    const date=String(v.date||"").slice(0,10);
-   return !!date&&(!bounds.start||date>=bounds.start)&&(!bounds.end||date<=bounds.end);
+
+   return !!date&&
+    (!bounds.start||date>=bounds.start)&&
+    (!bounds.end||date<=bounds.end);
   }),
   error:null
  };
 }
 
+/* DASHBOARD */
+
 function updateDashboard(){
+
  const result=getDateFilteredVisits();
  const list=result.items;
+
  msg("dateFilterMsg",result.error||"");
 
  const counts={
@@ -373,9 +623,12 @@ function updateDashboard(){
 }
 
 function handleDateFilterChange(){
+
  const custom=document.getElementById("dateFilter").value==="custom";
+
  document.getElementById("customDateStartWrap").classList.toggle("hidden",!custom);
  document.getElementById("customDateEndWrap").classList.toggle("hidden",!custom);
+
  applyDashboardFilters();
 }
 
@@ -385,27 +638,36 @@ function applyDashboardFilters(){
 }
 
 function filterVisits(status){
+
  selectedStatus=status;
  updateDashboard();
  renderVisits("visitsList",false);
 
  const section=document.getElementById("visitsSection");
+
  if(section){
-  setTimeout(()=>{
-   section.scrollIntoView({behavior:"smooth",block:"start"});
-  },100);
+  section.scrollIntoView({behavior:"smooth",block:"start"});
  }
 }
 
+/* RENDER VISITS */
+
 function renderVisits(target,isTech){
+
  const el=document.getElementById(target);
  el.innerHTML="";
 
  let visibleVisits=visits;
 
  if(!isTech){
+
   const result=getDateFilteredVisits();
-  if(result.error){el.textContent=result.error;return;}
+
+  if(result.error){
+   el.textContent=result.error;
+   return;
+  }
+
   visibleVisits=result.items;
 
   if(selectedStatus!=="ALL"){
@@ -419,6 +681,7 @@ function renderVisits(target,isTech){
  }
 
  visibleVisits.forEach(v=>{
+
   const box=document.createElement("div");
   box.className="visit";
 
@@ -428,10 +691,11 @@ function renderVisits(target,isTech){
    <p>Technician: ${safe(v.technician)}</p>
    <p>Status: <b>${safe(v.status)}</b></p>
    <p class="small">Date: ${safe(v.date)} | Time: ${safe(v.time)}</p>
-   <p>Work duration: ${v.duration_minutes??0} minutes</p>
+   <p>Work duration: ${Number(v.duration_minutes)||0} minutes</p>
   `;
 
   if(isTech){
+
    const start=document.createElement("button");
    start.textContent="Start Visit";
    start.onclick=()=>timer(v.id,"start_my_visit_timer");
@@ -445,14 +709,22 @@ function renderVisits(target,isTech){
   }
 
   if(!isTech&&profile.role==="zone_leader"){
+
    const status=document.createElement("select");
 
-   ["Pending","Assigned","Dispatched","On Site","Completed","Postponed","Delayed","Cancelled","Failed","No Access"].forEach(s=>{
-    const o=document.createElement("option");
-    o.value=s;
-    o.textContent=s;
-    if(s===v.status)o.selected=true;
-    status.append(o);
+   [
+    "Pending","Assigned","Dispatched","On Site",
+    "Completed","Postponed","Delayed","Cancelled",
+    "Failed","No Access"
+   ].forEach(s=>{
+
+    const option=document.createElement("option");
+    option.value=s;
+    option.textContent=s;
+
+    if(s===v.status)option.selected=true;
+
+    status.append(option);
    });
 
    const comment=document.createElement("input");
@@ -462,19 +734,34 @@ function renderVisits(target,isTech){
    save.textContent="Update Status";
 
    save.onclick=async()=>{
+
     if(!comment.value.trim()){
      alert("Comment is required");
      return;
     }
 
-    const {error}=await db.rpc("set_visit_status",{
-     p_visit_id:v.id,
-     p_new_status:status.value,
-     p_comment:comment.value.trim()
-    });
+    save.disabled=true;
 
-    if(error){alert(error.message);return;}
-    await loadVisits();
+    try{
+     const {error}=await db.rpc("set_visit_status",{
+      p_visit_id:v.id,
+      p_new_status:status.value,
+      p_comment:comment.value.trim()
+     });
+
+     if(error){
+      alert(error.message);
+      return;
+     }
+
+     await loadVisits();
+
+    }catch(error){
+     alert(error.message);
+
+    }finally{
+     save.disabled=false;
+    }
    };
 
    box.append(status,comment,save);
@@ -484,43 +771,65 @@ function renderVisits(target,isTech){
  });
 }
 
-async function timer(id,action){
- const {error}=await db.rpc(action,{p_visit_id:id});
- if(error){alert(error.message);return;}
+/* TECHNICIAN TIMER AND QR */
 
- if(action==="end_my_visit_timer"){
+async function timer(id,action){
+
+ try{
+  const {error}=await db.rpc(action,{p_visit_id:id});
+
+  if(error){
+   alert(error.message);
+   return;
+  }
+
+  if(action==="end_my_visit_timer"){
+
    const {data,error:qrError}=await db.rpc("create_visit_rating_qr",{
-     p_visit_id:id
+    p_visit_id:id
    });
 
    if(qrError){
-     alert("Visit ended, but QR creation failed: "+qrError.message);
-     await loadVisits();
-     return;
+    alert("Visit ended, but QR creation failed: "+qrError.message);
+    await loadVisits();
+    return;
    }
 
-   const token=Array.isArray(data)?data[0]?.token:(typeof data==="string"?data:data?.token);
+   const token=Array.isArray(data)
+    ?data[0]?.token
+    :(typeof data==="string"?data:data?.token);
+
    if(!token){
-     alert("Visit ended, but no QR token was returned.");
-     await loadVisits();
-     return;
+    alert("Visit ended, but no QR token was returned.");
+    await loadVisits();
+    return;
    }
 
    document.getElementById("visitQrBox").classList.remove("hidden");
-   document.getElementById("visitQrCode").innerHTML="";
-   new QRCode(document.getElementById("visitQrCode"),{
-     text:"https://sameh-ghonim.github.io/zone-operations-tracker/?rate="+encodeURIComponent(token),
-     width:220,
-     height:220
-   });
- }else{
-   alert("Timer started successfully");
- }
 
- await loadVisits();
+   document.getElementById("visitQrCode").innerHTML="";
+
+   new QRCode(document.getElementById("visitQrCode"),{
+    text:"https://sameh-ghonim.github.io/zone-operations-tracker/?rate="+encodeURIComponent(token),
+    width:220,
+    height:220
+   });
+
+  }else{
+   alert("Timer started successfully");
+  }
+
+  await loadVisits();
+
+ }catch(error){
+  alert(error.message);
+ }
 }
 
+/* ADD VISIT */
+
 async function addVisit(){
+
  if(
   !document.getElementById("customer").value.trim()||
   !document.getElementById("compound").value.trim()||
@@ -530,29 +839,55 @@ async function addVisit(){
   return;
  }
 
- const {error}=await db.rpc("create_visit",{
-  p_customer:document.getElementById("customer").value.trim(),
-  p_compound:document.getElementById("compound").value.trim(),
-  p_type:document.getElementById("type").value,
-  p_technician:document.getElementById("technician").value.trim(),
-  p_technician_id:document.getElementById("technicianId").value.trim()||null,
-  p_date:document.getElementById("visitDate").value,
-  p_time:document.getElementById("visitTime").value,
-  p_sla:Number(document.getElementById("sla").value),
-  p_priority:document.getElementById("priority").value,
-  p_equipment_ref:document.getElementById("equipment").value.trim()||null,
-  p_description:document.getElementById("description").value,
-  p_request_id:document.getElementById("requestId").value.trim()||null
- });
+ try{
 
- if(error){msg("addMsg",error.message);return;}
+  const {error}=await db.rpc("create_visit",{
 
- msg("addMsg","Visit created successfully.");
- selectedStatus="ALL";
- await loadVisits();
+   p_customer:document.getElementById("customer").value.trim(),
+
+   p_compound:document.getElementById("compound").value.trim(),
+
+   p_type:document.getElementById("type").value,
+
+   p_technician:document.getElementById("technician").value.trim(),
+
+   p_technician_id:document.getElementById("technicianId").value.trim()||null,
+
+   p_date:document.getElementById("visitDate").value,
+
+   p_time:document.getElementById("visitTime").value,
+
+   p_sla:Number(document.getElementById("sla").value),
+
+   p_priority:document.getElementById("priority").value,
+
+   p_equipment_ref:document.getElementById("equipment").value.trim()||null,
+
+   p_description:document.getElementById("description").value,
+
+   p_request_id:document.getElementById("requestId").value.trim()||null
+  });
+
+  if(error){
+   msg("addMsg",error.message);
+   return;
+  }
+
+  msg("addMsg","Visit created successfully.");
+
+  selectedStatus="ALL";
+
+  await loadVisits();
+
+ }catch(error){
+  msg("addMsg",error.message);
+ }
 }
 
+/* FRONT LINE SEARCH */
+
 async function searchVisit(){
+
  const value=document.getElementById("searchId").value.trim();
  const kind=document.getElementById("searchType").value;
 
@@ -561,46 +896,89 @@ async function searchVisit(){
   return;
  }
 
- const args=kind==="visit"
-  ?{p_visit_id:value,p_request_id:null}
-  :{p_visit_id:null,p_request_id:value};
+ msg("searchResult","Searching...");
 
- const {data,error}=await db.rpc("lookup_visit_exact",args);
+ try{
 
- if(error){msg("searchResult",error.message);return;}
- if(!data||!data.length){
-  msg("searchResult","No matching visit found.");
-  return;
+  const args=kind==="visit"
+   ?{p_visit_id:value,p_request_id:null}
+   :{p_visit_id:null,p_request_id:value};
+
+  const {data,error}=await db.rpc("lookup_visit_exact",args);
+
+  if(error){
+   msg("searchResult",error.message);
+   return;
+  }
+
+  if(!data||!data.length){
+   msg("searchResult","No matching visit found.");
+   return;
+  }
+
+  const v=data[0];
+
+  document.getElementById("searchResult").innerHTML=`
+   <div class="visit">
+    <b>${safe(v.id)}</b>
+    <p>Request ID: ${safe(v.request_id)}</p>
+    <p>Compound: ${safe(v.compound)}</p>
+    <p>Type: ${safe(v.type)}</p>
+    <p>Status: ${safe(v.status)}</p>
+    <p>Latest update: ${safe(v.latest_update)}</p>
+   </div>
+  `;
+
+ }catch(error){
+  msg("searchResult",error.message);
  }
+}
 
- const v=data[0];
+/* RESTORE LOGIN SESSION */
 
- document.getElementById("searchResult").innerHTML=`
 if(!ratingToken){
- db.auth.getSession().then(async({data})=>{
-  if(data.session)await startApp();
+
+ db.auth.getSession().then(async({data,error})=>{
+
+  if(error){
+   msg("loginMsg",error.message);
+   return;
+  }
+
+  if(data.session){
+   await startApp();
+  }
+
+ }).catch(error=>{
+  msg("loginMsg",error.message);
  });
 }
 </script>
 
 <!-- PWA AUTOMATIC UPDATE -->
+
 <script>
 let pwaRegistration=null;
 let pwaWaitingWorker=null;
 let pwaRefreshing=false;
-let pwaCheckInterval=null;
 
 function showPwaUpdateBanner(worker){
+
  pwaWaitingWorker=worker||(pwaRegistration&&pwaRegistration.waiting)||null;
 
  const banner=document.getElementById("pwaUpdateBanner");
- if(banner)banner.classList.remove("hidden");
+
+ if(banner){
+  banner.classList.remove("hidden");
+ }
 }
 
 function trackInstallingWorker(worker){
+
  if(!worker)return;
 
  worker.addEventListener("statechange",()=>{
+
   if(
    worker.state==="installed"&&
    navigator.serviceWorker.controller
@@ -611,22 +989,31 @@ function trackInstallingWorker(worker){
 }
 
 async function checkPwaUpdate(){
+
  if(!pwaRegistration)return;
 
  try{
+
   await pwaRegistration.update();
 
-  if(pwaRegistration.waiting&&navigator.serviceWorker.controller){
+  if(
+   pwaRegistration.waiting&&
+   navigator.serviceWorker.controller
+  ){
    showPwaUpdateBanner(pwaRegistration.waiting);
   }
+
  }catch(error){
   console.log("PWA update check failed:",error);
  }
 }
 
 function applyPwaUpdate(){
+
  const btn=document.getElementById("pwaUpdateBtn");
- const worker=pwaWaitingWorker||(pwaRegistration&&pwaRegistration.waiting);
+
+ const worker=pwaWaitingWorker||
+  (pwaRegistration&&pwaRegistration.waiting);
 
  if(!worker){
   checkPwaUpdate();
@@ -644,6 +1031,7 @@ function applyPwaUpdate(){
 if("serviceWorker" in navigator){
 
  navigator.serviceWorker.addEventListener("controllerchange",()=>{
+
   if(pwaRefreshing)return;
 
   pwaRefreshing=true;
@@ -651,12 +1039,17 @@ if("serviceWorker" in navigator){
  });
 
  window.addEventListener("load",async()=>{
+
   try{
+
    pwaRegistration=await navigator.serviceWorker.register("./service-worker.js");
 
    console.log("PWA Ready");
 
-   if(pwaRegistration.waiting&&navigator.serviceWorker.controller){
+   if(
+    pwaRegistration.waiting&&
+    navigator.serviceWorker.controller
+   ){
     showPwaUpdateBanner(pwaRegistration.waiting);
    }
 
@@ -668,7 +1061,6 @@ if("serviceWorker" in navigator){
     trackInstallingWorker(pwaRegistration.installing);
    });
 
-   // Check when the app window gets focus
    window.addEventListener("focus",()=>{
     checkPwaUpdate();
    });

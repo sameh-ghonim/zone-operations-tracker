@@ -1,8 +1,9 @@
-const CACHE_NAME = "zone-operations-v5.1";
+const CACHE_NAME = "zone-operations-v5.3";
 
 const APP_FILES = [
   "./",
   "./manifest.json",
+  "./rate.html",
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2",
   "https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"
 ];
@@ -55,6 +56,7 @@ self.addEventListener("fetch", event => {
       })
       .catch(() => caches.match(request)
         .then(cached => cached ||
-          (request.mode === "navigate" ? caches.match("./") : undefined)))
+          (request.mode === "navigate" && !url.pathname.endsWith("rate.html")
+            ? caches.match("./") : undefined)))
   );
 });

@@ -397,7 +397,7 @@
   <p>Ask the customer to scan this QR code and rate the visit.</p>
   <div id="visitQrCode"></div>
   <p class="small"><a id="visitQrLink" target="_blank" rel="noopener">Open rating page</a></p>
-  <button class="secondary" onclick="document.getElementById('visitQrBox').classList.add('hidden')">Close</button>
+  <button class="secondary" onclick="closeQr()">Close</button>
  </div>
 
 </section>
@@ -599,6 +599,11 @@ async function startApp(){
 
   if(profile.role!=="front_line"){
    await loadVisits();
+  }
+
+  if(profile.role==="technician"){
+   const waiting=readStore(userKey("openQr"),null);
+   if(waiting)await showQr(waiting);
   }
 
   if(profile.is_owner===true){
@@ -1112,13 +1117,11 @@ function runningVisitId(){
   !queue.some(x=>x.visitId===e.visitId&&x.action==="end"))?.visitId||null;
 }
 
-/* Assigned work, a running timer, and today's finished visits (for the QR) */
+/* Only assigned work, plus a visit whose timer is still running */
 function isForTechnician(v){
  const state=timerState(v);
- if(state.end){
-  return localDateString(new Date(state.end))===localDateString(new Date(serverNow()));
- }
- return !!state.start||["Assigned","Dispatched","On Site"].includes(v.status);
+ if(state.end)return false;
+ return !!state.start||v.status==="Assigned";
 }
 
 function tickTimers(){
@@ -1296,6 +1299,27 @@ function renderVisits(target,isTech){
    });
 
    addButton(box,"Edit Visit",()=>toggleEdit(v,box),"secondary");
+
+   addButton(box,"Delete Visit",async button=>{
+
+    const reason=(prompt("Why are you deleting "+v.id+"?")||"").trim();
+
+    if(!reason){
+     return;
+    }
+
+    const warning=v.visit_started_at&&!v.visit_ended_at
+     ?"The technician's timer is RUNNING on this visit. "
+     :"";
+
+    if(!confirm(warning+"Delete "+v.id+"? It will disappear from the lists and dashboard.")){
+     return;
+    }
+
+    if(await run(button,"soft_delete_visit",{p_visit_id:v.id,p_comment:reason})){
+     await loadVisits();
+    }
+   },"secondary");
   }
 
   box.querySelectorAll("[data-keep]").forEach(i=>{
@@ -1466,12 +1490,6 @@ async function timer(visitId,action,button){
  renderAll();
 
  await syncQueue();
-
- const v=visits.find(x=>x.id===visitId);
-
- if(action==="end"&&v&&v.visit_ended_at){
-  await showQr(visitId);
- }
 }
 
 /* drop visits that were reassigned or closed while the app is open */
@@ -1517,6 +1535,11 @@ async function syncQueue(){
    if(!result.error){
     writeStore(userKey("queue"),getQueue().filter(e=>!same(e)));
 
+    if(item.action==="end"){
+     finished=item.visitId;
+     writeStore(userKey("openQr"),finished);
+    }
+
     const saved=Array.isArray(result.data)?result.data[0]:result.data;
     const i=visits.findIndex(v=>v.id===item.visitId);
     if(saved&&i>=0){
@@ -1538,6 +1561,7 @@ async function syncQueue(){
  };
 
  let changed=false;
+ let finished=null;
 
  try{
   changed=navigator.locks
@@ -1550,6 +1574,8 @@ async function syncQueue(){
  updateNetStatus();
 
  if(changed)await loadVisits();
+
+ if(finished)await showQr(finished);
 }
 
 function renderSyncIssues(){
@@ -1584,6 +1610,13 @@ function renderSyncIssues(){
 
 /* CUSTOMER RATING QR */
 
+function closeQr(){
+ document.getElementById("visitQrBox").classList.add("hidden");
+ if(profile&&profile.role==="technician"){
+  writeStore(userKey("openQr"),null);
+ }
+}
+
 async function showQr(visitId){
 
  const key="zot:qr:"+visitId;
@@ -1594,6 +1627,7 @@ async function showQr(visitId){
 
   if(error){
    if(isRejected(error)){
+    closeQr();
     alert(error.message);
     return;
    }

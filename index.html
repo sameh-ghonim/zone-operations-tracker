@@ -190,7 +190,47 @@ let selectedStatus = "ALL";
 function msg(id,text){
  document.getElementById(id).textContent=text;
 }
+const ratingToken = new URLSearchParams(window.location.search).get("rate");
 
+if(ratingToken){
+ document.body.innerHTML = `
+  <div class="card" style="max-width:500px;margin:40px auto;padding:25px;text-align:center">
+   <h2>Customer Satisfaction</h2>
+   <p>Please rate your visit</p>
+   <div id="ratingStars" style="font-size:36px;margin:20px">
+    ${[1,2,3,4,5].map(n=>`<button type="button" onclick="selectRating(${n})" style="font-size:30px;background:none;border:0;color:#f5b400">☆</button>`).join("")}
+   </div>
+   <textarea id="ratingComment" placeholder="Your comment (optional)" style="width:100%;min-height:100px"></textarea>
+   <button id="submitRating" onclick="submitRating()">Submit Rating</button>
+   <p id="ratingMsg"></p>
+  </div>`;
+
+ window.selectedRating = 0;
+
+ window.selectRating = function(n){
+  window.selectedRating=n;
+  document.querySelectorAll("#ratingStars button").forEach((b,i)=>{
+   b.textContent=i<n?"★":"☆";
+  });
+ };
+
+ window.submitRating = async function(){
+  if(!window.selectedRating){
+   document.getElementById("ratingMsg").textContent="Please select a rating.";
+   return;
+  }
+  const button=document.getElementById("submitRating");
+  button.disabled=true;
+  const {error}=await db.rpc("submit_visit_rating",{
+   p_token:ratingToken,
+   p_rating:window.selectedRating,
+   p_comment:document.getElementById("ratingComment").value.trim()||null
+  });
+  document.getElementById("ratingMsg").textContent=
+   error?"Submission failed: "+error.message:"Thank you for your feedback!";
+  if(error)button.disabled=false;
+ };
+}
 async function login(){
  msg("loginMsg","Signing in...");
  const {data,error}=await db.auth.signInWithPassword({

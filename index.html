@@ -10,8 +10,8 @@
  <link rel="manifest" href="./manifest.json">
  <title>Zone Operations Tracker</title>
 
- <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
- <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+ <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" crossorigin="anonymous"></script>
+ <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" crossorigin="anonymous"></script>
 
  <style>
  *{box-sizing:border-box}
@@ -142,6 +142,17 @@
   justify-content:center;
   padding:15px;
  }
+ .timer{font-size:28px;font-weight:bold;color:var(--red);margin:8px 0}
+ .row{border-top:1px solid var(--border);padding:8px 0;margin:0}
+ .visit input,.visit select,.visit textarea{background:#fff}
+ #printArea{display:none}
+ @media print{
+  body>*{display:none!important}
+  body>#printArea{display:block!important}
+  #printArea table{width:100%;border-collapse:collapse;font-size:10px}
+  #printArea th,#printArea td{border:1px solid #999;padding:4px;text-align:start;vertical-align:top}
+  @page{size:A4 landscape;margin:10mm}
+ }
  @media(max-width:600px){
   main{padding:10px}
   .card{padding:14px}
@@ -168,6 +179,15 @@
  <input id="password" type="password" placeholder="Password">
  <button id="loginBtn" onclick="login()">Login</button>
  <p id="loginMsg"></p>
+
+ <button class="secondary" onclick="document.getElementById('registerBox').classList.toggle('hidden')">New employee? Request an account</button>
+ <div id="registerBox" class="hidden">
+  <input id="regName" placeholder="Full name">
+  <input id="regEmail" type="email" placeholder="Email">
+  <input id="regPassword" type="password" placeholder="Password (at least 8 characters)">
+  <button id="registerBtn" onclick="registerAccount()">Send Request</button>
+  <p id="registerMsg"></p>
+ </div>
 </section>
 
 <section id="app" class="hidden">
@@ -175,6 +195,8 @@
  <div class="card">
   <b id="welcome"></b>
   <button class="secondary" onclick="logout()">Logout</button>
+  <p id="netStatus" class="small"></p>
+  <div id="syncIssues"></div>
  </div>
 
  <section id="operations" class="hidden">
@@ -189,6 +211,7 @@
       <option value="all">All Time</option>
       <option value="today">Today</option>
       <option value="week">This Week</option>
+      <option value="lastweek">Last Week</option>
       <option value="month">This Month</option>
       <option value="quarter">This Quarter</option>
       <option value="custom">Custom Date Range</option>
@@ -212,8 +235,6 @@
     <div class="stat active" data-status="ALL" onclick="filterVisits('ALL')">Total Visits<b id="total">0</b></div>
     <div class="stat" data-status="Pending" onclick="filterVisits('Pending')">Pending<b id="pending">0</b></div>
     <div class="stat" data-status="Assigned" onclick="filterVisits('Assigned')">Assigned<b id="assigned">0</b></div>
-    <div class="stat" data-status="Dispatched" onclick="filterVisits('Dispatched')">Dispatched<b id="dispatched">0</b></div>
-    <div class="stat" data-status="On Site" onclick="filterVisits('On Site')">On Site<b id="onsite">0</b></div>
     <div class="stat" data-status="Completed" onclick="filterVisits('Completed')">Completed<b id="completed">0</b></div>
     <div class="stat" data-status="Postponed" onclick="filterVisits('Postponed')">Postponed<b id="postponed">0</b></div>
     <div class="stat" data-status="Delayed" onclick="filterVisits('Delayed')">Delayed<b id="delayed">0</b></div>
@@ -238,8 +259,8 @@
     <option>VIP Support</option>
    </select>
 
-   <input id="technician" placeholder="Technician name">
-   <input id="technicianId" placeholder="Technician account ID (optional)">
+   <input id="technicianEmail" type="email" placeholder="Technician registered email (required)" onchange="checkTechnician()">
+   <p id="technicianCheck" class="small"></p>
    <input id="requestId" placeholder="Request ID">
    <input id="srId" placeholder="SR ID (required)" required>
    <input id="visitDate" type="date">
@@ -265,11 +286,28 @@
     <option>VIP</option>
    </select>
 
-   <input id="equipment" placeholder="Equipment reference (optional)">
+   <input id="equipment" placeholder="Asset ID (optional)">
    <textarea id="description" placeholder="Description"></textarea>
 
    <button id="createVisitBtn" onclick="addVisit()">Create Visit</button>
    <p id="addMsg"></p>
+  </div>
+
+  <div class="card">
+   <h2>Export &amp; Import</h2>
+   <p class="small">Export uses the visits currently shown by the filters.</p>
+   <button onclick="exportExcel()">Export Excel</button>
+   <button onclick="exportPdf()">Export PDF</button>
+   <button class="secondary" onclick="downloadTemplate()">Download Excel Template</button>
+   <input id="importFile" type="file" accept=".xlsx,.xls">
+   <button id="importBtn" onclick="importVisits()">Bulk Import</button>
+   <div id="importResult" class="small"></div>
+  </div>
+
+  <div class="card hidden" id="teamCard">
+   <h2>Employee Approvals &amp; Roles</h2>
+   <button onclick="loadTeam()">Refresh</button>
+   <div id="teamList"></div>
   </div>
 
   <div class="card" id="visitsSection">
@@ -294,18 +332,22 @@
    <h2>My Assigned Visits</h2>
    <button onclick="loadVisits()">Refresh</button>
    <div id="techVisits"></div>
-
-   <div id="visitQrBox" class="card hidden">
-    <h3>Customer Satisfaction QR</h3>
-    <p>Ask the customer to scan this QR code and rate the visit.</p>
-    <div id="visitQrCode"></div>
-    <button class="secondary" onclick="document.getElementById('visitQrBox').classList.add('hidden')">Close</button>
-   </div>
   </div>
  </section>
 
+ <div id="visitQrBox" class="card hidden">
+  <h3>Customer Satisfaction QR</h3>
+  <p id="visitQrTitle" class="small"></p>
+  <p>Ask the customer to scan this QR code and rate the visit.</p>
+  <div id="visitQrCode"></div>
+  <p class="small"><a id="visitQrLink" target="_blank" rel="noopener">Open rating page</a></p>
+  <button class="secondary" onclick="document.getElementById('visitQrBox').classList.add('hidden')">Close</button>
+ </div>
+
 </section>
 </main>
+
+<div id="printArea"></div>
 
 <script>
 "use strict";
@@ -318,6 +360,53 @@ const db = window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let profile = null;
 let visits = [];
 let selectedStatus = "ALL";
+let events = [];
+let ratings = {};
+let syncing = false;
+let offlineMode = false;
+
+const STATUSES=[
+ "Pending","Assigned","Dispatched","On Site",
+ "Completed","Postponed","Delayed","Cancelled",
+ "Failed","No Access"
+];
+
+/* DEVICE STORAGE (survives closing the app and the browser) */
+
+function readStore(key,fallback){
+ try{
+  const value=JSON.parse(localStorage.getItem(key));
+  return value??fallback;
+ }catch(error){
+  return fallback;
+ }
+}
+
+function writeStore(key,value){
+ try{
+  localStorage.setItem(key,JSON.stringify(value));
+  return true;
+ }catch(error){
+  return false;
+ }
+}
+
+function userKey(name){
+ return "zot:"+name+":"+profile.id;
+}
+
+function getQueue(){
+ return profile?readStore(userKey("queue"),[]):[];
+}
+
+function serverNow(){
+ return Date.now()+Number(readStore("zot:offset",0));
+}
+
+function isRejected(error){
+ /* P0001 = the database deliberately refused; anything else can be retried */
+ return error&&error.code==="P0001";
+}
 
 function msg(id,text){
  const el=document.getElementById(id);
@@ -349,7 +438,7 @@ if(ratingToken){
     <div id="ratingStars" style="font-size:36px;margin:20px">
      ${[1,2,3,4,5].map(n=>
       `<button type="button" onclick="selectRating(${n})"
-       style="font-size:30px;background:none;border:0;color:#f5b400">☆</button>`
+       aria-label="${n} stars" style="width:auto;padding:6px;font-size:36px;background:none;border:0;color:#f5b400">☆</button>`
      ).join("")}
     </div>
 
@@ -408,7 +497,7 @@ async function login(){
  msg("loginMsg","Signing in...");
 
  try{
-  const {data,error}=await db.auth.signInWithPassword({
+  const {error}=await db.auth.signInWithPassword({
    email:document.getElementById("email").value.trim(),
    password:document.getElementById("password").value
   });
@@ -428,6 +517,47 @@ async function login(){
  }
 }
 
+async function registerAccount(){
+
+ const button=document.getElementById("registerBtn");
+ const name=document.getElementById("regName").value.trim();
+ const email=document.getElementById("regEmail").value.trim();
+ const password=document.getElementById("regPassword").value;
+
+ if(!name||!email||password.length<8){
+  msg("registerMsg","Enter your name, email and a password of at least 8 characters.");
+  return;
+ }
+
+ button.disabled=true;
+
+ try{
+  const {error}=await db.auth.signUp({
+   email,
+   password,
+   options:{
+    data:{display_name:name},
+    emailRedirectTo:location.origin+location.pathname
+   }
+  });
+
+  if(error){
+   msg("registerMsg",error.message);
+   return;
+  }
+
+  await db.auth.signOut();
+
+  msg("registerMsg","Request sent. Confirm your email if you receive a message, then wait for the Zone Leader to approve your account.");
+
+ }catch(error){
+  msg("registerMsg",error.message);
+
+ }finally{
+  button.disabled=false;
+ }
+}
+
 /* START APPLICATION */
 
 async function startApp(){
@@ -436,12 +566,17 @@ async function startApp(){
   const {data,error}=await db.rpc("get_my_profile");
 
   if(error){
-   msg("loginMsg",error.message);
-   return;
-  }
 
-  if(!data){
-   msg("loginMsg","Profile not found.");
+   const last=readStore("zot:lastUser",null);
+
+   if(!isRejected(error)&&last){
+    startOffline(last);
+    return;
+   }
+
+   msg("loginMsg",/inactive/i.test(error.message)
+    ?"Your account is waiting for Zone Leader approval, or it has been deactivated."
+    :error.message);
    return;
   }
 
@@ -452,29 +587,22 @@ async function startApp(){
    return;
   }
 
-  document.getElementById("login").classList.add("hidden");
-  document.getElementById("app").classList.remove("hidden");
+  offlineMode=false;
+  writeStore("zot:lastUser",profile);
 
-  document.getElementById("welcome").textContent=
-   (profile.display_name||profile.email)+" — "+profile.role;
+  syncClock();
+  showApp();
 
-  document.getElementById("operations").classList.add("hidden");
-  document.getElementById("frontline").classList.add("hidden");
-  document.getElementById("technicianArea").classList.add("hidden");
+  if(profile.role==="technician"){
+   await syncQueue();
+  }
 
-  if(profile.role==="zone_leader"||profile.role==="second_line"){
-   document.getElementById("operations").classList.remove("hidden");
+  if(profile.role!=="front_line"){
    await loadVisits();
+  }
 
-  }else if(profile.role==="front_line"){
-   document.getElementById("frontline").classList.remove("hidden");
-
-  }else if(profile.role==="technician"){
-   document.getElementById("technicianArea").classList.remove("hidden");
-   await loadVisits();
-
-  }else{
-   msg("loginMsg","Your account role is not recognized.");
+  if(profile.role==="zone_leader"){
+   await loadTeam();
   }
 
  }catch(error){
@@ -482,12 +610,91 @@ async function startApp(){
  }
 }
 
+function startOffline(savedProfile){
+ profile=savedProfile;
+ offlineMode=true;
+ showApp();
+
+ if(profile.role!=="front_line"){
+  useCachedVisits();
+  renderAll();
+ }
+}
+
+function showApp(){
+
+ document.getElementById("login").classList.add("hidden");
+ document.getElementById("app").classList.remove("hidden");
+
+ document.getElementById("welcome").textContent=
+  (profile.display_name||profile.email)+" — "+profile.role;
+
+ document.getElementById("operations").classList.add("hidden");
+ document.getElementById("frontline").classList.add("hidden");
+ document.getElementById("technicianArea").classList.add("hidden");
+
+ if(profile.role==="zone_leader"||profile.role==="second_line"){
+  document.getElementById("operations").classList.remove("hidden");
+  document.getElementById("teamCard").classList.toggle("hidden",profile.role!=="zone_leader");
+
+ }else if(profile.role==="front_line"){
+  document.getElementById("frontline").classList.remove("hidden");
+
+ }else if(profile.role==="technician"){
+  document.getElementById("technicianArea").classList.remove("hidden");
+
+ }else{
+  msg("netStatus","Your account role is not recognized.");
+ }
+
+ updateNetStatus();
+}
+
 async function logout(){
+
+ if(!navigator.onLine){
+  alert("Connect to the internet to log out. Your timer keeps running.");
+  return;
+ }
+
+ if(getQueue().length){
+  await syncQueue();
+  if(getQueue().length&&!confirm("Some timer events are not synced yet. They stay on this device and sync when you log in again. Log out?")){
+   return;
+  }
+ }
+
+ try{
+  localStorage.removeItem("zot:lastUser");
+  localStorage.removeItem(userKey("cache"));
+ }catch(error){}
+
  await db.auth.signOut();
  location.reload();
 }
 
+async function syncClock(){
+ try{
+  const before=Date.now();
+  const {data,error}=await db.rpc("get_server_time");
+
+  if(!error&&data){
+   writeStore("zot:offset",new Date(data).getTime()-Math.round((before+Date.now())/2));
+  }
+ }catch(error){}
+}
+
 /* LOAD VISITS */
+
+function useCachedVisits(){
+ const cache=readStore(userKey("cache"),{});
+ visits=cache.visits||[];
+ events=cache.events||[];
+}
+
+function saveCache(){
+ writeStore(userKey("cache"),{visits,events:events.slice(0,300)});
+}
 
 async function loadVisits(){
 
@@ -495,23 +702,59 @@ async function loadVisits(){
   const {data,error}=await db.rpc("list_visits");
 
   if(error){
-   alert(error.message);
-   return;
+   if(isRejected(error)){
+    alert(error.message);
+    return;
+   }
+   throw error;
   }
 
   visits=data||[];
+  offlineMode=false;
 
-  if(profile.role==="zone_leader"||profile.role==="second_line"){
-   updateDashboard();
-   renderVisits("visitsList",false);
+  const history=await db.rpc("list_visit_events",{p_visit_id:null});
+  if(!history.error)events=history.data||[];
 
-  }else if(profile.role==="technician"){
-   renderVisits("techVisits",true);
+  if(profile.role!=="technician"){
+   const rated=await db.rpc("list_visit_ratings");
+   ratings={};
+   if(!rated.error)(rated.data||[]).forEach(r=>ratings[r.visit_id]=r);
   }
 
+  saveCache();
+
  }catch(error){
-  alert("Unable to load visits: "+error.message);
+  offlineMode=true;
+  useCachedVisits();
  }
+
+ updateNetStatus();
+ renderAll();
+}
+
+function renderAll(){
+
+ if(profile.role==="zone_leader"||profile.role==="second_line"){
+  updateDashboard();
+  renderVisits("visitsList",false);
+
+ }else if(profile.role==="technician"){
+  renderVisits("techVisits",true);
+ }
+}
+
+function updateNetStatus(){
+
+ if(!profile)return;
+
+ const waiting=getQueue().filter(e=>!e.error).length;
+
+ msg("netStatus",
+  (!navigator.onLine||offlineMode?"Offline: showing data saved on this device. ":"")+
+  (waiting?waiting+" timer event(s) waiting to sync.":"")
+ );
+
+ renderSyncIssues();
 }
 
 /* DATE FILTERS */
@@ -538,6 +781,19 @@ function getDateBounds(){
  if(mode==="week"){
   const start=new Date(today);
   start.setDate(start.getDate()-((start.getDay()+6)%7));
+
+  const end=new Date(start);
+  end.setDate(end.getDate()+6);
+
+  return {
+   start:localDateString(start),
+   end:localDateString(end)
+  };
+ }
+
+ if(mode==="lastweek"){
+  const start=new Date(today);
+  start.setDate(start.getDate()-((start.getDay()+6)%7)-7);
 
   const end=new Date(start);
   end.setDate(end.getDate()+6);
@@ -611,8 +867,6 @@ function updateDashboard(){
   total:list.length,
   pending:list.filter(v=>v.status==="Pending").length,
   assigned:list.filter(v=>v.status==="Assigned").length,
-  dispatched:list.filter(v=>v.status==="Dispatched").length,
-  onsite:list.filter(v=>v.status==="On Site").length,
   completed:list.filter(v=>v.status==="Completed").length,
   postponed:list.filter(v=>v.status==="Postponed").length,
   delayed:list.filter(v=>v.status==="Delayed").length,
@@ -661,9 +915,73 @@ function filterVisits(status){
 
 /* RENDER VISITS */
 
+/* Latest comment written by a person on a status change */
+function latestStatusComment(visitId){
+ return events.find(e=>
+  e.visit_id===visitId&&
+  STATUSES.includes(e.status)&&
+  e.note!=="Visit details edited"&&
+  !String(e.note).startsWith("Assigned to ")
+ );
+}
+
+function formatDateTime(value){
+
+ if(!value)return "Not available";
+
+ const date=new Date(value);
+
+ return Number.isNaN(date.getTime())?String(value):date.toLocaleString();
+}
+
+function formatElapsed(ms){
+ const total=Math.max(0,Math.floor(ms/1000));
+ const pad=n=>String(n).padStart(2,"0");
+ return pad(Math.floor(total/3600))+":"+pad(Math.floor(total%3600/60))+":"+pad(total%60);
+}
+
+/* Server timestamps, or the ones still waiting on this device */
+function timerState(v){
+ const mine=getQueue().filter(e=>e.visitId===v.id&&!e.error);
+ const start=v.visit_started_at||mine.find(e=>e.action==="start")?.at||null;
+ const end=v.visit_ended_at||mine.find(e=>e.action==="end")?.at||null;
+ return {start,end,pending:mine.length>0};
+}
+
+function tickTimers(){
+ document.querySelectorAll(".timer[data-start]").forEach(el=>{
+  const end=el.dataset.end?new Date(el.dataset.end).getTime():serverNow();
+  el.textContent=formatElapsed(end-new Date(el.dataset.start).getTime());
+ });
+}
+
+function addButton(parent,text,handler,className){
+ const button=document.createElement("button");
+ button.textContent=text;
+ if(className)button.className=className;
+ button.onclick=()=>handler(button);
+ parent.append(button);
+ return button;
+}
+
+function filteredOpsVisits(){
+ const result=getDateFilteredVisits();
+ return selectedStatus==="ALL"
+  ?result.items
+  :result.items.filter(v=>v.status===selectedStatus);
+}
+
 function renderVisits(target,isTech){
 
  const el=document.getElementById(target);
+
+ /* keep a half-typed comment or email if the list refreshes */
+ const typed={};
+ el.querySelectorAll("[data-keep]").forEach(i=>{
+  if(i.tagName==="SELECT"&&i.options[i.selectedIndex]?.defaultSelected)return;
+  if(i.value)typed[i.dataset.keep]=i.value;
+ });
+
  el.innerHTML="";
 
  let visibleVisits=visits;
@@ -677,11 +995,7 @@ function renderVisits(target,isTech){
    return;
   }
 
-  visibleVisits=result.items;
-
-  if(selectedStatus!=="ALL"){
-   visibleVisits=visibleVisits.filter(v=>v.status===selectedStatus);
-  }
+  visibleVisits=filteredOpsVisits();
  }
 
  if(!visibleVisits.length){
@@ -693,146 +1007,700 @@ function renderVisits(target,isTech){
 
   const box=document.createElement("div");
   box.className="visit";
+  box.dataset.id=v.id;
+
+  const comment=latestStatusComment(v.id);
+  const state=timerState(v);
+  const rating=ratings[v.id];
+  const preference=v.visit_time_preference==="Specific Time"
+   ?"Specific Time "+String(v.specific_time||"").slice(0,5)
+   :(v.visit_time_preference||"Not specified");
+  const minutes=v.duration_minutes??(state.start&&state.end
+   ?Math.round((new Date(state.end)-new Date(state.start))/60000):0);
 
   box.innerHTML=`
    <b>${safe(v.id)}</b> — ${safe(v.customer)}
    <p>SR ID: <b>${safe(String(v.sr_id??"").trim()||"Legacy / Not assigned")}</b></p>
-   <p>${safe(v.compound)} | ${safe(v.type)}</p>
+   <p>${safe(v.compound)} | ${safe(v.type)} | Priority: ${safe(v.priority)}</p>
    <p>Technician: ${safe(v.technician)}</p>
    <p>Status: <b>${safe(v.status)}</b></p>
-   <p class="small">Date: ${safe(v.date)} | Time: ${safe(v.time)}</p>
-   <p>Work duration: ${Number(v.duration_minutes)||0} minutes</p>
+   <p class="small">Date: ${safe(v.date)} | Time: ${safe(String(v.time||"").slice(0,5))} | Preference: ${safe(preference)}</p>
+   ${v.description?`<p class="small">Description: ${safe(v.description)}</p>`:""}
+   <p>Latest status comment: ${comment
+     ?`${safe(comment.note)} <span class="small">(${safe(comment.status)}, ${safe(comment.by)}, ${safe(formatDateTime(comment.at))})</span>`
+     :"None yet"}</p>
+   <p>Work duration: ${Number(minutes)||0} minutes</p>
+   ${state.start?`<div class="timer" data-start="${safe(state.start)}" data-end="${safe(state.end||"")}"></div>`:""}
+   ${state.pending?`<p class="small">Saved on this device, waiting to sync.</p>`:""}
+   ${rating?`<p>Customer rating: <b>${"★".repeat(Number(rating.rating))}</b> ${safe(rating.comment||"")}</p>`:""}
   `;
 
   if(isTech){
 
-   const start=document.createElement("button");
-   start.textContent="Start Visit";
-   start.onclick=()=>timer(v.id,"start_my_visit_timer");
+   const open=["Pending","Assigned","Dispatched","On Site"].includes(v.status);
 
-   const end=document.createElement("button");
-   end.textContent="End Visit";
-   end.className="secondary";
-   end.onclick=()=>timer(v.id,"end_my_visit_timer");
+   if(!state.start&&open){
+    addButton(box,"Start Work",button=>timer(v.id,"start",button));
+   }
 
-   box.append(start,end);
+   if(state.start&&!state.end){
+    addButton(box,"End Work",button=>timer(v.id,"end",button),"secondary");
+   }
+  }
+
+  if((state.end||v.status==="Completed")&&!rating){
+   addButton(box,"Show Rating QR",()=>showQr(v.id));
+  }
+
+  addButton(box,"History / Updates",()=>toggleHistory(v.id,box),"secondary");
+
+  if(!isTech&&!["Completed","Cancelled","Failed"].includes(v.status)&&!v.visit_started_at){
+
+   const email=document.createElement("input");
+   email.type="email";
+   email.placeholder="Technician email to assign / reassign";
+   email.dataset.keep="email:"+v.id;
+   box.append(email);
+
+   addButton(box,"Assign Technician",async button=>{
+    if(!email.value.trim()){
+     alert("Enter the technician's email.");
+     return;
+    }
+    const ok=await run(button,"assign_visit_technician",{p_visit_id:v.id,p_email:email.value.trim()});
+    if(ok){
+     email.value="";
+     await loadVisits();
+    }
+   });
   }
 
   if(!isTech&&profile.role==="zone_leader"){
 
    const status=document.createElement("select");
+   status.dataset.keep="status:"+v.id;
 
-   [
-    "Pending","Assigned","Dispatched","On Site",
-    "Completed","Postponed","Delayed","Cancelled",
-    "Failed","No Access"
-   ].forEach(s=>{
+   STATUSES.forEach(s=>{
 
     const option=document.createElement("option");
     option.value=s;
     option.textContent=s;
 
-    if(s===v.status)option.selected=true;
+    if(s===v.status)option.defaultSelected=option.selected=true;
 
     status.append(option);
    });
 
-   const comment=document.createElement("input");
-   comment.placeholder="Mandatory status comment";
+   const note=document.createElement("input");
+   note.placeholder="Mandatory status comment";
+   note.dataset.keep="note:"+v.id;
 
-   const save=document.createElement("button");
-   save.textContent="Update Status";
+   box.append(status,note);
 
-   save.onclick=async()=>{
+   addButton(box,"Update Status",async button=>{
 
-    if(!comment.value.trim()){
+    if(!note.value.trim()){
      alert("Comment is required");
      return;
     }
 
-    save.disabled=true;
+    const ok=await run(button,"set_visit_status",{
+     p_visit_id:v.id,
+     p_new_status:status.value,
+     p_comment:note.value.trim()
+    });
 
-    try{
-     const {error}=await db.rpc("set_visit_status",{
-      p_visit_id:v.id,
-      p_new_status:status.value,
-      p_comment:comment.value.trim()
-     });
-
-     if(error){
-      alert(error.message);
-      return;
-     }
-
+    if(ok){
+     note.value="";
+     status.removeAttribute("data-keep");
      await loadVisits();
-
-    }catch(error){
-     alert(error.message);
-
-    }finally{
-     save.disabled=false;
     }
+   });
+
+   addButton(box,"Edit Visit",()=>toggleEdit(v,box),"secondary");
+  }
+
+  box.querySelectorAll("[data-keep]").forEach(i=>{
+   if(typed[i.dataset.keep])i.value=typed[i.dataset.keep];
+  });
+
+  el.append(box);
+ });
+
+ tickTimers();
+}
+
+async function run(button,name,args){
+
+ button.disabled=true;
+
+ try{
+  const {error}=await db.rpc(name,args);
+
+  if(error){
+   alert(error.message);
+   return false;
+  }
+
+  return true;
+
+ }catch(error){
+  alert(error.message);
+  return false;
+
+ }finally{
+  button.disabled=false;
+ }
+}
+
+async function toggleHistory(visitId,box){
+
+ const old=box.querySelector(".history");
+
+ if(old){
+  old.remove();
+  return;
+ }
+
+ const panel=document.createElement("div");
+ panel.className="history";
+ panel.textContent="Loading history...";
+ box.append(panel);
+
+ let list;
+
+ try{
+  const {data,error}=await db.rpc("list_visit_events",{p_visit_id:visitId});
+  if(error)throw error;
+  list=data||[];
+ }catch(error){
+  list=events.filter(e=>e.visit_id===visitId);
+ }
+
+ panel.innerHTML=list.length
+  ?list.map(e=>`<div class="row"><b>${safe(e.status)}</b>
+     <span class="small">${safe(formatDateTime(e.at))} — ${safe(e.by)}</span>
+     <div>${safe(e.note)}</div></div>`).join("")
+  :"No history available.";
+}
+
+function toggleEdit(v,box){
+
+ const old=box.querySelector(".edit");
+
+ if(old){
+  old.remove();
+  return;
+ }
+
+ const panel=document.createElement("div");
+ panel.className="edit";
+
+ const field=(label,value,type,options)=>{
+  const wrap=document.createElement("label");
+  wrap.className="small";
+  wrap.textContent=label;
+  const input=document.createElement(options?"select":"input");
+  if(options){
+   options.forEach(o=>input.add(new Option(o,o)));
+  }else{
+   input.type=type||"text";
+  }
+  input.value=value??"";
+  wrap.append(input);
+  panel.append(wrap);
+  return input;
+ };
+
+ const customer=field("Customer",v.customer);
+ const compound=field("Compound",v.compound);
+ const type=field("Visit Type",v.type,null,["Installation","Technical Support","Maintenance","VIP Support"]);
+ const date=field("Visit Date",v.date,"date");
+ const time=field("Visit Time",String(v.time||"").slice(0,5),"time");
+ const sla=field("SLA hours",v.sla,"number");
+ const priority=field("Priority",v.priority,null,["Normal","High","VIP"]);
+ const description=field("Description",v.description);
+
+ addButton(panel,"Save Changes",async button=>{
+
+  if(!customer.value.trim()||!compound.value.trim()||!date.value||!time.value||!/^[1-9]\d*$/.test(sla.value)){
+   alert("Customer, compound, date, time and a positive SLA are required.");
+   return;
+  }
+
+  const ok=await run(button,"update_visit_details",{
+   p_visit_id:v.id,
+   p_customer:customer.value.trim(),
+   p_compound:compound.value.trim(),
+   p_type:type.value,
+   p_technician:v.technician,
+   p_technician_id:v.technician_id,
+   p_date:date.value,
+   p_time:time.value,
+   p_sla:Number(sla.value),
+   p_priority:priority.value,
+   p_equipment_ref:v.equipment_ref,
+   p_description:description.value,
+   p_result:v.result,
+   p_first_time_fix:v.first_time_fix,
+   p_repeat_visit:v.repeat_visit,
+   p_request_id:v.request_id
+  });
+
+  if(ok){
+   panel.remove();
+   await loadVisits();
+  }
+ });
+
+ box.append(panel);
+}
+
+/* TECHNICIAN TIMER (saved on the device first, then synced) */
+
+async function timer(visitId,action,button){
+
+ button.disabled=true;
+
+ const queue=getQueue().filter(e=>!(e.visitId===visitId&&e.action===action&&e.error));
+
+ if(queue.some(e=>e.visitId===visitId&&e.action===action)){
+  return;
+ }
+
+ queue.push({visitId,action,at:new Date(serverNow()).toISOString()});
+
+ if(!writeStore(userKey("queue"),queue)){
+  button.disabled=false;
+  alert("This device cannot save data (storage is full or blocked). The timer was not recorded.");
+  return;
+ }
+
+ updateNetStatus();
+ renderAll();
+
+ await syncQueue();
+
+ const v=visits.find(x=>x.id===visitId);
+
+ if(action==="end"&&v&&v.visit_ended_at){
+  await showQr(visitId);
+ }
+}
+
+async function syncQueue(){
+
+ if(!profile||profile.role!=="technician"||syncing||!navigator.onLine)return;
+
+ syncing=true;
+
+ const work=async()=>{
+
+  let changed=false;
+
+  for(const item of getQueue()){
+
+   if(item.error)continue;
+
+   /* an End cannot be sent while its Start is refused */
+   if(item.action==="end"&&getQueue().some(e=>e.visitId===item.visitId&&e.action==="start"))continue;
+
+   let result;
+
+   try{
+    result=await db.rpc("sync_visit_timer",{
+     p_visit_id:item.visitId,
+     p_action:item.action,
+     p_at:item.at
+    });
+   }catch(error){
+    break;
+   }
+
+   const same=e=>e.visitId===item.visitId&&e.action===item.action;
+
+   if(!result.error){
+    writeStore(userKey("queue"),getQueue().filter(e=>!same(e)));
+
+    const saved=Array.isArray(result.data)?result.data[0]:result.data;
+    const i=visits.findIndex(v=>v.id===item.visitId);
+    if(saved&&i>=0){
+     visits[i]=saved;
+     saveCache();
+    }
+    changed=true;
+
+   }else if(isRejected(result.error)){
+    writeStore(userKey("queue"),getQueue().map(e=>same(e)?{...e,error:result.error.message}:e));
+    changed=true;
+
+   }else{
+    break;
+   }
+  }
+
+  return changed;
+ };
+
+ let changed=false;
+
+ try{
+  changed=navigator.locks
+   ?await navigator.locks.request("zot-sync",work)
+   :await work();
+ }finally{
+  syncing=false;
+ }
+
+ updateNetStatus();
+
+ if(changed)await loadVisits();
+}
+
+function renderSyncIssues(){
+
+ const el=document.getElementById("syncIssues");
+ el.innerHTML="";
+
+ getQueue().filter(e=>e.error).forEach(item=>{
+
+  const box=document.createElement("div");
+  box.className="visit";
+  box.textContent="Not synced: "+item.action+" work for "+item.visitId+" at "+formatDateTime(item.at)+". "+item.error;
+
+  const others=()=>getQueue().filter(e=>!(e.visitId===item.visitId&&e.action===item.action));
+
+  addButton(box,"Retry",async()=>{
+   writeStore(userKey("queue"),getQueue().map(e=>({...e,error:undefined})));
+   updateNetStatus();
+   await syncQueue();
+  });
+
+  addButton(box,"Discard",()=>{
+   if(!confirm("Delete this unsynced record from the device?"))return;
+   writeStore(userKey("queue"),others());
+   updateNetStatus();
+   renderAll();
+  },"secondary");
+
+  el.append(box);
+ });
+}
+
+/* CUSTOMER RATING QR */
+
+async function showQr(visitId){
+
+ const key="zot:qr:"+visitId;
+ let token=null;
+
+ try{
+  const {data,error}=await db.rpc("create_visit_rating_qr",{p_visit_id:visitId});
+
+  if(error){
+   if(isRejected(error)){
+    alert(error.message);
+    return;
+   }
+   throw error;
+  }
+
+  token=Array.isArray(data)?data[0]?.token:data?.token;
+  if(token)writeStore(key,token);
+
+ }catch(error){
+  token=readStore(key,null);
+ }
+
+ if(!token){
+  alert("The QR code needs an internet connection the first time.");
+  return;
+ }
+
+ const url="https://sameh-ghonim.github.io/zone-operations-tracker/?rate="+encodeURIComponent(token);
+ const box=document.getElementById("visitQrBox");
+ const code=document.getElementById("visitQrCode");
+
+ box.classList.remove("hidden");
+ code.innerHTML="";
+ msg("visitQrTitle","Visit "+visitId);
+ document.getElementById("visitQrLink").href=url;
+
+ new QRCode(code,{text:url,width:220,height:220});
+
+ box.scrollIntoView({behavior:"smooth",block:"start"});
+}
+
+/* EMPLOYEE APPROVALS */
+
+async function loadTeam(){
+
+ const el=document.getElementById("teamList");
+
+ const {data,error}=await db.rpc("list_profiles");
+
+ if(error){
+  el.textContent=error.message;
+  return;
+ }
+
+ el.innerHTML="";
+
+ [...(data||[])].sort((a,b)=>a.is_active-b.is_active).forEach(p=>{
+
+  const box=document.createElement("div");
+  box.className="visit";
+  box.innerHTML=`<b>${safe(p.display_name)}</b> <span class="small">${safe(p.email)}</span>
+   <p>${p.is_active?"Active":"Pending approval / inactive"} — ${safe(p.role)}</p>`;
+
+  if(p.id!==profile.id){
+
+   const role=document.createElement("select");
+   ["front_line","technician","second_line","zone_leader"].forEach(r=>role.add(new Option(r,r)));
+   role.value=p.role;
+   box.append(role);
+
+   const save=active=>async button=>{
+    const ok=await run(button,"admin_set_user_role",{p_user_id:p.id,p_role:role.value,p_is_active:active});
+    if(ok)await loadTeam();
    };
 
-   box.append(status,comment,save);
+   addButton(box,p.is_active?"Save Role":"Approve with this Role",save(true));
+
+   if(p.is_active)addButton(box,"Deactivate",save(false),"secondary");
   }
 
   el.append(box);
  });
 }
 
-/* TECHNICIAN TIMER AND QR */
+/* EXPORT AND BULK IMPORT */
 
-async function timer(id,action){
+const TEMPLATE_HEADERS=[
+ "SR ID","Customer","Compound","Visit Type","Technician Email","Visit Date","Visit Time",
+ "SLA Hours","Priority","Visit Time Preference","Specific Time","Asset ID","Request ID","Description"
+];
+
+function loadXlsx(){
+
+ if(window.XLSX)return Promise.resolve();
+
+ return new Promise((resolve,reject)=>{
+  const script=document.createElement("script");
+  script.src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+  script.onload=resolve;
+  script.onerror=()=>{
+   script.remove();
+   reject(new Error("Could not load the Excel library. Check your internet connection."));
+  };
+  document.head.append(script);
+ });
+}
+
+function exportRows(){
+ return filteredOpsVisits().map(v=>{
+  const comment=latestStatusComment(v.id);
+  const rating=ratings[v.id];
+  return {
+   "SR ID":v.sr_id||"Legacy / Not assigned",
+   "Visit ID":v.id,
+   "Customer":v.customer,
+   "Compound":v.compound,
+   "Visit Type":v.type,
+   "Technician":v.technician,
+   "Status":v.status,
+   "Latest Comment":comment?comment.note:"",
+   "Visit Date":v.date,
+   "Visit Time":String(v.time||"").slice(0,5),
+   "Visit Time Preference":v.visit_time_preference||"",
+   "Specific Time":String(v.specific_time||"").slice(0,5),
+   "Priority":v.priority,
+   "SLA Hours":v.sla,
+   "Duration (min)":v.duration_minutes??"",
+   "Asset ID":v.equipment_ref||"",
+   "Request ID":v.request_id||"",
+   "Rating":rating?rating.rating:"",
+   "Customer Feedback":rating?rating.comment||"":""
+  };
+ });
+}
+
+async function saveWorkbook(rows,headers,filename){
+ await loadXlsx();
+ const sheet=XLSX.utils.json_to_sheet(rows,{header:headers});
+ const book=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(book,sheet,"Visits");
+ XLSX.writeFile(book,filename);
+}
+
+async function exportExcel(){
+ const rows=exportRows();
+ if(!rows.length){
+  alert("No visits to export for the selected filters.");
+  return;
+ }
+ try{
+  await saveWorkbook(rows,Object.keys(rows[0]),"visits-"+localDateString(new Date())+".xlsx");
+ }catch(error){
+  alert(error.message);
+ }
+}
+
+async function downloadTemplate(){
+ try{
+  await saveWorkbook([],TEMPLATE_HEADERS,"visits-import-template.xlsx");
+ }catch(error){
+  alert(error.message);
+ }
+}
+
+/* The browser print dialog saves as PDF and renders Arabic correctly */
+function exportPdf(){
+
+ const rows=exportRows();
+
+ if(!rows.length){
+  alert("No visits to export for the selected filters.");
+  return;
+ }
+
+ const columns=["SR ID","Visit ID","Customer","Compound","Visit Type","Technician","Status","Latest Comment","Visit Date","Visit Time","Duration (min)","Rating"];
+
+ document.getElementById("printArea").innerHTML=`
+  <h2>Zone Operations — Visits (${rows.length})</h2>
+  <table>
+   <tr>${columns.map(c=>`<th>${safe(c)}</th>`).join("")}</tr>
+   ${rows.map(r=>`<tr>${columns.map(c=>`<td dir="auto">${safe(r[c])}</td>`).join("")}</tr>`).join("")}
+  </table>`;
+
+ window.print();
+}
+
+/* Excel stores dates and times as numbers */
+function cellDate(value){
+ if(typeof value==="number"){
+  return new Date(Math.round((value-25569)*86400000)).toISOString().slice(0,10);
+ }
+ return String(value??"").trim();
+}
+
+function cellTime(value){
+ if(typeof value==="number"){
+  const minutes=Math.round((value%1)*1440);
+  return String(Math.floor(minutes/60)).padStart(2,"0")+":"+String(minutes%60).padStart(2,"0");
+ }
+ const match=/^(\d{1,2}):(\d{2})(:\d{2})?$/.exec(String(value??"").trim());
+ return match?match[1].padStart(2,"0")+":"+match[2]:String(value??"").trim();
+}
+
+function rowToArgs(row,seen){
+
+ const text=name=>String(row[name]??"").trim();
+ const pick=(name,options,fallback)=>{
+  const value=text(name)||fallback;
+  const found=options.find(o=>o.toLowerCase()===value.toLowerCase());
+  if(!found)throw new Error(name+" must be one of: "+options.join(", "));
+  return found;
+ };
+
+ const sr=text("SR ID");
+ if(!sr)throw new Error("SR ID is required");
+ if(seen.has(sr.toLowerCase()))throw new Error("SR ID is repeated in the file");
+ seen.add(sr.toLowerCase());
+
+ ["Customer","Compound","Technician Email"].forEach(name=>{
+  if(!text(name))throw new Error(name+" is required");
+ });
+
+ const date=cellDate(row["Visit Date"]);
+ if(!isValidDate(date))throw new Error("Visit Date must be YYYY-MM-DD");
+
+ const time=cellTime(row["Visit Time"]);
+ if(!isValidTime(time))throw new Error("Visit Time must be HH:MM");
+
+ const sla=Number(text("SLA Hours")||24);
+ if(!Number.isInteger(sla)||sla<1)throw new Error("SLA Hours must be a positive whole number");
+
+ const preference=pick("Visit Time Preference",["Morning","Night","Specific Time"],"");
+
+ let specific=null;
+ if(preference==="Specific Time"){
+  specific=cellTime(row["Specific Time"]);
+  if(!isValidTime(specific)||specific<"10:00"||specific>"18:00"){
+   throw new Error("Specific Time must be between 10:00 and 18:00");
+  }
+ }
+
+ return {
+  p_customer:text("Customer"),
+  p_compound:text("Compound"),
+  p_type:pick("Visit Type",["Installation","Technical Support","Maintenance","VIP Support"],"Installation"),
+  p_technician_email:text("Technician Email"),
+  p_date:date,
+  p_time:time,
+  p_sla:sla,
+  p_priority:pick("Priority",["Normal","High","VIP"],"Normal"),
+  p_equipment_ref:text("Asset ID")||null,
+  p_description:text("Description"),
+  p_request_id:text("Request ID")||null,
+  p_sr_id:sr,
+  p_visit_time_preference:preference,
+  p_specific_time:specific
+ };
+}
+
+async function importVisits(){
+
+ const file=document.getElementById("importFile").files[0];
+ const button=document.getElementById("importBtn");
+ const output=document.getElementById("importResult");
+
+ if(!file){
+  output.textContent="Choose an Excel file first.";
+  return;
+ }
+
+ button.disabled=true;
+ output.textContent="Importing...";
 
  try{
-  const {error}=await db.rpc(action,{p_visit_id:id});
+  await loadXlsx();
 
-  if(error){
-   alert(error.message);
+  const book=XLSX.read(await file.arrayBuffer(),{type:"array"});
+
+  if(!book.Sheets.Visits){
+   output.textContent='The file must contain a worksheet named "Visits".';
    return;
   }
 
-  if(action==="end_my_visit_timer"){
+  const rows=XLSX.utils.sheet_to_json(book.Sheets.Visits,{defval:""});
+  const seen=new Set();
+  const problems=[];
+  let created=0;
 
-   const {data,error:qrError}=await db.rpc("create_visit_rating_qr",{
-    p_visit_id:id
-   });
-
-   if(qrError){
-    alert("Visit ended, but QR creation failed: "+qrError.message);
-    await loadVisits();
-    return;
+  for(let i=0;i<rows.length;i++){
+   try{
+    const {error}=await db.rpc("create_visit_by_email",rowToArgs(rows[i],seen));
+    if(error){
+     throw new Error(isDuplicateSrIdError(error)?"SR ID already exists":error.message);
+    }
+    created++;
+   }catch(error){
+    problems.push("Row "+(i+2)+": "+error.message);
    }
-
-   const token=Array.isArray(data)
-    ?data[0]?.token
-    :(typeof data==="string"?data:data?.token);
-
-   if(!token){
-    alert("Visit ended, but no QR token was returned.");
-    await loadVisits();
-    return;
-   }
-
-   document.getElementById("visitQrBox").classList.remove("hidden");
-
-   document.getElementById("visitQrCode").innerHTML="";
-
-   new QRCode(document.getElementById("visitQrCode"),{
-    text:"https://sameh-ghonim.github.io/zone-operations-tracker/?rate="+encodeURIComponent(token),
-    width:220,
-    height:220
-   });
-
-  }else{
-   alert("Timer started successfully");
+   output.textContent="Importing... "+(i+1)+" / "+rows.length;
   }
+
+  output.innerHTML=`<p><b>${created} created, ${problems.length} not imported.</b></p>`+
+   problems.map(p=>`<div>${safe(p)}</div>`).join("");
 
   await loadVisits();
 
  }catch(error){
-  alert(error.message);
+  output.textContent=error.message;
+
+ }finally{
+  button.disabled=false;
  }
 }
 
@@ -870,14 +1738,29 @@ function isValidTime(value){
  return /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(value);
 }
 
-function isValidUuid(value){
- return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+async function checkTechnician(){
+
+ const email=document.getElementById("technicianEmail").value.trim();
+
+ if(!email){
+  msg("technicianCheck","");
+  return;
+ }
+
+ msg("technicianCheck","Checking...");
+
+ const {data,error}=await db.rpc("find_technician",{p_email:email});
+ const found=Array.isArray(data)?data[0]:data;
+
+ if(document.getElementById("technicianEmail").value.trim()!==email)return;
+
+ msg("technicianCheck",error?error.message:"Technician: "+(found?found.display_name:"not found"));
 }
 
 function resetVisitForm(){
 
  [
-  "customer","compound","technician","technicianId","requestId","srId",
+  "customer","compound","technicianEmail","requestId","srId",
   "visitDate","visitTime","equipment","description","specificTime"
  ].forEach(id=>{
   document.getElementById(id).value="";
@@ -894,6 +1777,7 @@ function resetVisitForm(){
   }
  });
 
+ msg("technicianCheck","");
  handleTimePreferenceChange();
 }
 
@@ -906,9 +1790,9 @@ async function addVisit(){
  if(
   !document.getElementById("customer").value.trim()||
   !document.getElementById("compound").value.trim()||
-  !document.getElementById("technician").value.trim()
+  !document.getElementById("technicianEmail").value.trim()
  ){
-  msg("addMsg","Customer, Compound and Technician are required.");
+  msg("addMsg","Customer, Compound and Technician email are required.");
   return;
  }
 
@@ -916,13 +1800,6 @@ async function addVisit(){
 
  if(!srId){
   msg("addMsg","SR ID is required.");
-  return;
- }
-
- const technicianId=document.getElementById("technicianId").value.trim();
-
- if(technicianId&&!isValidUuid(technicianId)){
-  msg("addMsg","Technician account ID must be a valid UUID, or leave it empty.");
   return;
  }
 
@@ -977,7 +1854,7 @@ async function addVisit(){
 
  try{
 
-  const {error}=await db.rpc("create_visit_with_sr",{
+  const {error}=await db.rpc("create_visit_by_email",{
 
    p_customer:document.getElementById("customer").value.trim(),
 
@@ -985,9 +1862,7 @@ async function addVisit(){
 
    p_type:document.getElementById("type").value,
 
-   p_technician:document.getElementById("technician").value.trim(),
-
-   p_technician_id:technicianId||null,
+   p_technician_email:document.getElementById("technicianEmail").value.trim(),
 
    p_date:visitDate,
 
@@ -1034,15 +1909,6 @@ async function addVisit(){
 }
 
 /* FRONT LINE SEARCH */
-
-function formatDateTime(value){
-
- if(!value)return "Not available";
-
- const date=new Date(value);
-
- return Number.isNaN(date.getTime())?String(value):date.toLocaleString();
-}
 
 async function searchVisit(){
 
@@ -1110,18 +1976,48 @@ if(!ratingToken){
 
  db.auth.getSession().then(async({data,error})=>{
 
-  if(error){
-   msg("loginMsg",error.message);
+  if(data?.session){
+   await startApp();
    return;
   }
 
-  if(data.session){
-   await startApp();
+  const last=readStore("zot:lastUser",null);
+
+  if(last&&(error||!navigator.onLine)){
+   startOffline(last);
+  }else if(error){
+   msg("loginMsg",error.message);
   }
 
  }).catch(error=>{
   msg("loginMsg",error.message);
  });
+
+ /* Sync and refresh when the connection or the app comes back */
+ const resume=async()=>{
+  if(!profile||!navigator.onLine)return;
+
+  if(offlineMode){
+   const {data}=await db.auth.getSession();
+   if(data?.session)await startApp();
+   return;
+  }
+
+  updateNetStatus();
+  await syncQueue();
+ };
+
+ window.addEventListener("online",resume);
+ window.addEventListener("offline",updateNetStatus);
+ document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="visible"){
+   tickTimers();
+   resume();
+  }
+ });
+
+ setInterval(tickTimers,1000);
+ setInterval(resume,30000);
 }
 </script>
 
@@ -1200,9 +2096,12 @@ function applyPwaUpdate(){
 
 if("serviceWorker" in navigator){
 
+ /* no reload on the very first install: it would wipe a half-typed login */
+ const hadController=!!navigator.serviceWorker.controller;
+
  navigator.serviceWorker.addEventListener("controllerchange",()=>{
 
-  if(pwaRefreshing)return;
+  if(pwaRefreshing||!hadController)return;
 
   pwaRefreshing=true;
   window.location.reload();

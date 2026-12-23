@@ -576,62 +576,6 @@ async function searchVisit(){
  const v=data[0];
 
  document.getElementById("searchResult").innerHTML=`
-  <div class="visit">
-   <b>${safe(v.id)}</b>
-   <p>Request ID: ${safe(v.request_id)}</p>
-   <p>Compound: ${safe(v.compound)}</p>
-   <p>Type: ${safe(v.type)}</p>
-   <p>Status: ${safe(v.status)}</p>
-   <p>Latest update: ${safe(v.latest_update)}</p>
-  </div>
- `;
-}
-
-function safe(value){
- return String(value??"").replace(/[&<>"']/g,c=>({
-  "&":"&amp;",
-  "<":"&lt;",
-  ">":"&gt;",
-  '"':"&quot;",
-  "'":"&#39;"
- }[c]));
-}
-
-
-
-   // First automatic update check
-   await checkPwaUpdate();
-
-   // Check every 5 minutes
-   pwaCheckInterval=setInterval(()=>{
-    checkPwaUpdate();
-   },5*60*1000);
-
-   // Check when the user returns to the app
-   document.addEventListener("visibilitychange",()=>{
-    if(document.visibilityState==="visible"){
-     checkPwaUpdate();
-    }document.getElementById("searchResult").innerHTML=`
-  <div class="visit">
-   <b>${safe(v.id)}</b>
-   <p>Request ID: ${safe(v.request_id)}</p>
-   <p>Compound: ${safe(v.compound)}</p>
-   <p>Type: ${safe(v.type)}</p>
-   <p>Status: ${safe(v.status)}</p>
-   <p>Latest update: ${safe(v.latest_update)}</p>
-  </div>
- `;
-}
-
-function safe(value){
- return String(value??"").replace(/[&<>"']/g,c=>({
-  "&":"&amp;",
-  "<":"&lt;",
-  ">":"&gt;",
-  '"':"&quot;",
-  "'":"&#39;"
- }[c])); 
-}
 if(!ratingToken){
  db.auth.getSession().then(async({data})=>{
   if(data.session)await startApp();

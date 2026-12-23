@@ -597,7 +597,21 @@ function safe(value){
  }[c]));
 }
 
-document.getElementById("searchResult").innerHTML=`
+
+
+   // First automatic update check
+   await checkPwaUpdate();
+
+   // Check every 5 minutes
+   pwaCheckInterval=setInterval(()=>{
+    checkPwaUpdate();
+   },5*60*1000);
+
+   // Check when the user returns to the app
+   document.addEventListener("visibilitychange",()=>{
+    if(document.visibilityState==="visible"){
+     checkPwaUpdate();
+    }document.getElementById("searchResult").innerHTML=`
   <div class="visit">
    <b>${safe(v.id)}</b>
    <p>Request ID: ${safe(v.request_id)}</p>
@@ -708,21 +722,6 @@ if("serviceWorker" in navigator){
 
    pwaRegistration.addEventListener("updatefound",()=>{
     trackInstallingWorker(pwaRegistration.installing);
-   });
-
-   // First automatic update check
-   await checkPwaUpdate();
-
-   // Check every 5 minutes
-   pwaCheckInterval=setInterval(()=>{
-    checkPwaUpdate();
-   },5*60*1000);
-
-   // Check when the user returns to the app
-   document.addEventListener("visibilitychange",()=>{
-    if(document.visibilityState==="visible"){
-     checkPwaUpdate();
-    }
    });
 
    // Check when the app window gets focus

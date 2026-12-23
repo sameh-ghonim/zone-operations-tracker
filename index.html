@@ -241,8 +241,22 @@
    <input id="technician" placeholder="Technician name">
    <input id="technicianId" placeholder="Technician account ID (optional)">
    <input id="requestId" placeholder="Request ID">
+   <input id="srId" placeholder="SR ID (required)" required>
    <input id="visitDate" type="date">
    <input id="visitTime" type="time">
+
+   <select id="visitTimePreference" onchange="handleTimePreferenceChange()" required>
+    <option value="" selected disabled>Visit Time Preference (required)</option>
+    <option value="Morning">Morning</option>
+    <option value="Night">Night</option>
+    <option value="Specific Time">Specific Time</option>
+   </select>
+
+   <div id="specificTimeWrap" class="hidden">
+    <label for="specificTime" class="small">Specific Time (10:00 - 18:00)</label>
+    <input id="specificTime" type="time" min="10:00" max="18:00">
+   </div>
+
    <input id="sla" type="number" value="24" placeholder="SLA hours">
 
    <select id="priority">
@@ -254,7 +268,7 @@
    <input id="equipment" placeholder="Equipment reference (optional)">
    <textarea id="description" placeholder="Description"></textarea>
 
-   <button onclick="addVisit()">Create Visit</button>
+   <button id="createVisitBtn" onclick="addVisit()">Create Visit</button>
    <p id="addMsg"></p>
   </div>
 
@@ -268,14 +282,9 @@
  <section id="frontline" class="hidden">
   <div class="card">
    <h2>Exact Visit Search</h2>
-   <input id="searchId" placeholder="Enter Visit ID or Request ID">
+   <input id="searchId" placeholder="Enter SR ID">
 
-   <select id="searchType">
-    <option value="request">Search by Request ID</option>
-    <option value="visit">Search by Visit ID</option>
-   </select>
-
-   <button onclick="searchVisit()">Search</button>
+   <button id="searchBtn" onclick="searchVisit()">Search</button>
    <div id="searchResult"></div>
   </div>
  </section>
@@ -687,6 +696,7 @@ function renderVisits(target,isTech){
 
   box.innerHTML=`
    <b>${safe(v.id)}</b> — ${safe(v.customer)}
+   <p>SR ID: <b>${safe(String(v.sr_id??"").trim()||"Legacy / Not assigned")}</b></p>
    <p>${safe(v.compound)} | ${safe(v.type)}</p>
    <p>Technician: ${safe(v.technician)}</p>
    <p>Status: <b>${safe(v.status)}</b></p>
@@ -828,7 +838,70 @@ async function timer(id,action){
 
 /* ADD VISIT */
 
+function handleTimePreferenceChange(){
+
+ const specific=document.getElementById("visitTimePreference").value==="Specific Time";
+
+ document.getElementById("specificTimeWrap").classList.toggle("hidden",!specific);
+
+ if(!specific){
+  document.getElementById("specificTime").value="";
+ }
+}
+
+function isDuplicateSrIdError(error){
+
+ const text=[error.message,error.details].join(" ");
+
+ return /sr[\s_-]?id/i.test(text)&&
+  (error.code==="23505"||/duplicate|unique|already/i.test(text));
+}
+
+function isValidDate(value){
+
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+
+ const date=new Date(value+"T00:00:00Z");
+
+ return !Number.isNaN(date.getTime())&&date.toISOString().slice(0,10)===value;
+}
+
+function isValidTime(value){
+ return /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(value);
+}
+
+function isValidUuid(value){
+ return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+function resetVisitForm(){
+
+ [
+  "customer","compound","technician","technicianId","requestId","srId",
+  "visitDate","visitTime","equipment","description","specificTime"
+ ].forEach(id=>{
+  document.getElementById(id).value="";
+ });
+
+ ["type","priority","visitTimePreference","sla"].forEach(id=>{
+
+  const el=document.getElementById(id);
+
+  if(el.tagName==="SELECT"){
+   el.selectedIndex=0;
+  }else{
+   el.value=el.defaultValue;
+  }
+ });
+
+ handleTimePreferenceChange();
+}
+
 async function addVisit(){
+
+ const button=document.getElementById("createVisitBtn");
+
+ if(button.disabled)return;
 
  if(
   !document.getElementById("customer").value.trim()||
@@ -839,9 +912,72 @@ async function addVisit(){
   return;
  }
 
+ const srId=document.getElementById("srId").value.trim();
+
+ if(!srId){
+  msg("addMsg","SR ID is required.");
+  return;
+ }
+
+ const technicianId=document.getElementById("technicianId").value.trim();
+
+ if(technicianId&&!isValidUuid(technicianId)){
+  msg("addMsg","Technician account ID must be a valid UUID, or leave it empty.");
+  return;
+ }
+
+ const visitDate=document.getElementById("visitDate").value;
+
+ if(!isValidDate(visitDate)){
+  msg("addMsg","A valid Visit Date is required.");
+  return;
+ }
+
+ const visitTime=document.getElementById("visitTime").value;
+
+ if(!isValidTime(visitTime)){
+  msg("addMsg","A valid Visit Time is required.");
+  return;
+ }
+
+ const slaText=document.getElementById("sla").value.trim();
+ const sla=Number(slaText);
+
+ if(!/^\d+$/.test(slaText)||!Number.isSafeInteger(sla)||sla<1){
+  msg("addMsg","SLA hours must be a positive whole number.");
+  return;
+ }
+
+ const preference=document.getElementById("visitTimePreference").value;
+
+ if(!["Morning","Night","Specific Time"].includes(preference)){
+  msg("addMsg","Visit Time Preference is required.");
+  return;
+ }
+
+ let specificTime=null;
+
+ if(preference==="Specific Time"){
+
+  specificTime=document.getElementById("specificTime").value;
+
+  if(!specificTime){
+   msg("addMsg","Specific Time is required.");
+   return;
+  }
+
+  if(specificTime<"10:00"||specificTime>"18:00"){
+   msg("addMsg","Specific Time must be between 10:00 and 18:00.");
+   return;
+  }
+ }
+
+ button.disabled=true;
+ msg("addMsg","Creating visit...");
+
  try{
 
-  const {error}=await db.rpc("create_visit",{
+  const {error}=await db.rpc("create_visit_with_sr",{
 
    p_customer:document.getElementById("customer").value.trim(),
 
@@ -851,13 +987,13 @@ async function addVisit(){
 
    p_technician:document.getElementById("technician").value.trim(),
 
-   p_technician_id:document.getElementById("technicianId").value.trim()||null,
+   p_technician_id:technicianId||null,
 
-   p_date:document.getElementById("visitDate").value,
+   p_date:visitDate,
 
-   p_time:document.getElementById("visitTime").value,
+   p_time:visitTime,
 
-   p_sla:Number(document.getElementById("sla").value),
+   p_sla:sla,
 
    p_priority:document.getElementById("priority").value,
 
@@ -865,72 +1001,106 @@ async function addVisit(){
 
    p_description:document.getElementById("description").value,
 
-   p_request_id:document.getElementById("requestId").value.trim()||null
+   p_request_id:document.getElementById("requestId").value.trim()||null,
+
+   p_sr_id:srId,
+
+   p_visit_time_preference:preference,
+
+   p_specific_time:specificTime
   });
 
   if(error){
-   msg("addMsg",error.message);
+   msg("addMsg",isDuplicateSrIdError(error)
+    ?'SR ID "'+srId+'" already exists. Enter a different SR ID.'
+    :"Could not create visit: "+error.message);
    return;
   }
 
   msg("addMsg","Visit created successfully.");
+
+  resetVisitForm();
 
   selectedStatus="ALL";
 
   await loadVisits();
 
  }catch(error){
-  msg("addMsg",error.message);
+  msg("addMsg","Could not create visit: "+error.message);
+
+ }finally{
+  button.disabled=false;
  }
 }
 
 /* FRONT LINE SEARCH */
 
+function formatDateTime(value){
+
+ if(!value)return "Not available";
+
+ const date=new Date(value);
+
+ return Number.isNaN(date.getTime())?String(value):date.toLocaleString();
+}
+
 async function searchVisit(){
 
+ const button=document.getElementById("searchBtn");
+
+ if(button.disabled)return;
+
  const value=document.getElementById("searchId").value.trim();
- const kind=document.getElementById("searchType").value;
 
  if(!value){
-  msg("searchResult","Enter an ID first.");
+  msg("searchResult","Enter an SR ID first.");
   return;
  }
 
+ button.disabled=true;
  msg("searchResult","Searching...");
 
  try{
 
-  const args=kind==="visit"
-   ?{p_visit_id:value,p_request_id:null}
-   :{p_visit_id:null,p_request_id:value};
-
-  const {data,error}=await db.rpc("lookup_visit_exact",args);
+  const {data,error}=await db.rpc("lookup_visit_by_sr_id",{p_sr_id:value});
 
   if(error){
    msg("searchResult",error.message);
    return;
   }
 
-  if(!data||!data.length){
-   msg("searchResult","No matching visit found.");
+  const v=Array.isArray(data)?data[0]:data;
+
+  if(!v){
+   msg("searchResult","No visit found with this SR ID.");
    return;
   }
 
-  const v=data[0];
+  const specificTime=v.visit_time_preference==="Specific Time"
+   ?`<p>Specific Time: ${safe(String(v.specific_time??"").slice(0,5))}</p>`
+   :"";
 
   document.getElementById("searchResult").innerHTML=`
    <div class="visit">
-    <b>${safe(v.id)}</b>
-    <p>Request ID: ${safe(v.request_id)}</p>
+    <b>SR ID: ${safe(v.sr_id)}</b>
+    <p>Visit ID: ${safe(v.id)}</p>
     <p>Compound: ${safe(v.compound)}</p>
-    <p>Type: ${safe(v.type)}</p>
-    <p>Status: ${safe(v.status)}</p>
-    <p>Latest update: ${safe(v.latest_update)}</p>
+    <p>Visit Type: ${safe(v.type)}</p>
+    <p>Current Status: <b>${safe(v.status)}</b></p>
+    <p>Latest Update / Status Comment: ${safe(v.latest_update||"No updates yet")}</p>
+    <p>Latest Update At: ${safe(formatDateTime(v.latest_update_at))}</p>
+    <p>Scheduled Visit Date: ${safe(String(v.date??"").slice(0,10)||"Not specified")}</p>
+    <p>Scheduled Visit Time: ${safe(String(v.visit_time??"").slice(0,5)||"Not specified")}</p>
+    <p>Visit Time Preference: ${safe(v.visit_time_preference||"Not specified")}</p>
+    ${specificTime}
    </div>
   `;
 
  }catch(error){
   msg("searchResult",error.message);
+
+ }finally{
+  button.disabled=false;
  }
 }
 

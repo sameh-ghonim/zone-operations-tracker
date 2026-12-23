@@ -143,6 +143,7 @@
   padding:15px;
  }
  .timer{font-size:28px;font-weight:bold;color:var(--red);margin:8px 0}
+ .perf summary{cursor:pointer;color:var(--red);font-weight:bold;padding:6px 0}
  .row{border-top:1px solid var(--border);padding:8px 0;margin:0}
  .visit input,.visit select,.visit textarea{background:#fff}
  #printArea{display:none}
@@ -218,6 +219,17 @@
      </select>
     </div>
 
+    <div>
+     <label for="typeFilter">Visit Type</label>
+     <select id="typeFilter" onchange="applyDashboardFilters()">
+      <option value="ALL">All Types</option>
+      <option>Installation</option>
+      <option>Technical Support</option>
+      <option>Maintenance</option>
+      <option>VIP Support</option>
+     </select>
+    </div>
+
     <div id="customDateStartWrap" class="hidden">
      <label for="customDateStart">Start Date</label>
      <input id="customDateStart" type="date" onchange="applyDashboardFilters()">
@@ -230,6 +242,10 @@
    </div>
 
    <p id="dateFilterMsg" class="small"></p>
+
+   <p class="small">Visits by type (selected dates). Tap a type to filter.</p>
+   <div class="grid" id="typeBreakdown"></div>
+   <p class="small">Visits by status</p>
 
    <div class="grid">
     <div class="stat active" data-status="ALL" onclick="filterVisits('ALL')">Total Visits<b id="total">0</b></div>
@@ -244,6 +260,12 @@
    </div>
 
    <button onclick="loadVisits()">Refresh</button>
+  </div>
+
+  <div class="card">
+   <h2>Technician Performance</h2>
+   <p class="small">Follows the date and visit type filters above. Satisfaction = share of ratings with 4 or 5 stars.</p>
+   <div id="performance"></div>
   </div>
 
   <div class="card">
@@ -601,7 +623,7 @@ async function startApp(){
    await loadVisits();
   }
 
-  if(profile.role==="zone_leader"){
+  if(profile.is_owner===true){
    await loadTeam();
   }
 
@@ -635,7 +657,7 @@ function showApp(){
 
  if(profile.role==="zone_leader"||profile.role==="second_line"){
   document.getElementById("operations").classList.remove("hidden");
-  document.getElementById("teamCard").classList.toggle("hidden",profile.role!=="zone_leader");
+  document.getElementById("teamCard").classList.toggle("hidden",profile.is_owner!==true);
 
  }else if(profile.role==="front_line"){
   document.getElementById("frontline").classList.remove("hidden");
@@ -836,6 +858,18 @@ function getDateBounds(){
 
 function getDateFilteredVisits(){
 
+ const result=getVisitsInDateRange();
+ const type=document.getElementById("typeFilter").value;
+
+ if(type!=="ALL"){
+  result.items=result.items.filter(v=>v.type===type);
+ }
+
+ return result;
+}
+
+function getVisitsInDateRange(){
+
  const bounds=getDateBounds();
 
  if(bounds.error){
@@ -883,6 +917,126 @@ function updateDashboard(){
  document.querySelectorAll(".stat[data-status]").forEach(el=>{
   el.classList.toggle("active",el.dataset.status===selectedStatus);
  });
+
+ renderTypeBreakdown();
+ renderPerformance(list);
+}
+
+/* VISITS BY TYPE */
+
+function renderTypeBreakdown(){
+
+ const el=document.getElementById("typeBreakdown");
+ const select=document.getElementById("typeFilter");
+ const inRange=getVisitsInDateRange().items;
+
+ el.innerHTML="";
+
+ [...select.options].forEach(option=>{
+
+  const count=option.value==="ALL"
+   ?inRange.length
+   :inRange.filter(v=>v.type===option.value).length;
+
+  const card=document.createElement("div");
+  card.className="stat"+(select.value===option.value?" active":"");
+  card.dataset.type=option.value;
+  card.innerHTML=`${safe(option.text)}<b>${count}</b>`;
+  card.onclick=()=>{
+   select.value=option.value;
+   applyDashboardFilters();
+  };
+
+  el.append(card);
+ });
+}
+
+/* TECHNICIAN PERFORMANCE */
+
+function workMinutes(v){
+ if(v.duration_seconds!=null)return Number(v.duration_seconds)/60;
+ return v.duration_minutes!=null?Number(v.duration_minutes):null;
+}
+
+function formatMinutes(minutes){
+ if(minutes==null)return "—";
+ const total=Math.round(minutes);
+ return total<60?total+" min":Math.floor(total/60)+"h "+(total%60)+"m";
+}
+
+function performanceOf(list){
+
+ const average=values=>values.length
+  ?values.reduce((sum,x)=>sum+x,0)/values.length
+  :null;
+
+ const times=list.map(workMinutes).filter(x=>x!==null);
+ const stars=list.filter(v=>ratings[v.id]).map(v=>Number(ratings[v.id].rating));
+
+ return {
+  total:list.length,
+  finished:list.filter(v=>v.status==="Completed"||
+   (v.visit_ended_at&&!["Failed","Cancelled","No Access"].includes(v.status))).length,
+  time:formatMinutes(average(times)),
+  timed:times.length,
+  rated:stars.length,
+  rating:stars.length?average(stars).toFixed(1)+" / 5":"—",
+  csat:stars.length?Math.round(stars.filter(x=>x>=4).length*100/stars.length)+"%":"—"
+ };
+}
+
+function metricCards(p){
+ return `<div class="grid">
+  <div class="stat">Visits<b>${p.total}</b></div>
+  <div class="stat">Finished<b>${p.finished}</b></div>
+  <div class="stat">Average time<b>${safe(p.time)}</b><span class="small">${p.timed} timed</span></div>
+  <div class="stat">Average rating<b>${safe(p.rating)}</b><span class="small">${p.rated} rated</span></div>
+  <div class="stat">Satisfaction<b>${safe(p.csat)}</b></div>
+ </div>`;
+}
+
+function renderPerformance(list){
+
+ const el=document.getElementById("performance");
+ const opened=new Set([...el.querySelectorAll("details[open]")].map(d=>d.dataset.key));
+
+ if(!list.length){
+  el.textContent="No visits found for the selected filters.";
+  return;
+ }
+
+ const groups=new Map();
+
+ list.forEach(v=>{
+  const key=v.technician_id||"name:"+String(v.technician).trim().toLowerCase();
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(v);
+ });
+
+ const byType=[...new Set(list.map(v=>v.type))].map(type=>{
+  const p=performanceOf(list.filter(v=>v.type===type));
+  return `<div class="row"><b>${safe(type)}</b>: average ${safe(p.time)} <span class="small">(${p.timed} timed of ${p.total})</span></div>`;
+ }).join("");
+
+ el.innerHTML=`<h3>Overall</h3>${metricCards(performanceOf(list))}
+  <h3>Average time by visit type</h3>${byType}
+  <h3>By technician</h3>`+
+  [...groups.entries()]
+   .sort((a,b)=>b[1].length-a[1].length)
+   .map(([key,items])=>`<div class="visit perf">
+     <b>${safe(items[0].technician)}</b>
+     ${metricCards(performanceOf(items))}
+     <details data-key="${safe(key)}" ${opened.has(key)?"open":""}>
+      <summary>Visits and ratings</summary>
+      ${items.map(v=>{
+       const r=ratings[v.id];
+       return `<div class="row"><b>${safe(v.id)}</b> — ${safe(v.type)} — ${safe(v.date)}
+        <div class="small">${safe(v.status)} | Time: ${safe(formatMinutes(workMinutes(v)))} | ${r
+          ?"★".repeat(Number(r.rating))+" "+safe(r.comment||"")
+          :"Not rated"}</div></div>`;
+      }).join("")}
+     </details>
+    </div>`).join("");
 }
 
 function handleDateFilterChange(){

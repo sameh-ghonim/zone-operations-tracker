@@ -142,12 +142,32 @@
   justify-content:center;
   padding:15px;
  }
+ .userbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;padding-bottom:8px}
+ .userbar button{width:auto;margin:0;padding:8px 14px}
+ .userbar p,.userbar #syncIssues{flex-basis:100%;margin:0}
+ .userbar p:empty{display:none}
+ #typeBreakdown .stat,.card[data-tab="dashboard"] .stat{padding:11px 6px;font-size:14px}
+ @media(max-width:600px){.card[data-tab="dashboard"] .grid{grid-template-columns:repeat(3,1fr)}}
  .timer{font-size:28px;font-weight:bold;color:var(--red);margin:8px 0}
  .perf summary{cursor:pointer;color:var(--red);font-weight:bold;padding:6px 0}
  .row{border-top:1px solid var(--border);padding:8px 0;margin:0}
  .visit input,.visit select,.visit textarea{background:#fff}
  #printArea{display:none}
+ .tabbar{position:fixed;bottom:0;left:0;right:0;z-index:900;display:flex;background:#fff;border-top:1px solid #ddd;padding-bottom:env(safe-area-inset-bottom)}
+ .tabbar button{flex:1;margin:0;padding:8px 2px;border-radius:0;background:#fff;color:var(--muted);font-size:11px;font-weight:normal}
+ .tabbar button:hover{background:var(--light-red)}
+ .tabbar button span{display:block;font-size:19px;margin-bottom:2px}
+ .tabbar button.active{background:var(--light-red);color:var(--red);font-weight:bold}
+ body.has-tabs main{padding-bottom:90px}
+ @media(min-width:800px){
+  .tabbar{top:0;right:auto;width:180px;flex-direction:column;justify-content:flex-start;border-top:0;border-right:1px solid #ddd;padding-top:70px}
+  .tabbar button{flex:0;text-align:left;font-size:14px;padding:13px 16px}
+  .tabbar button span{display:inline-block;width:28px;font-size:16px;margin:0}
+  body.has-tabs{padding-left:180px}
+  body.has-tabs main{padding-bottom:12px}
+ }
  @media print{
+  body.has-tabs{padding:0}
   body>*{display:none!important}
   body>#printArea{display:block!important}
   #printArea table{width:100%;border-collapse:collapse;font-size:10px}
@@ -193,7 +213,7 @@
 
 <section id="app" class="hidden">
 
- <div class="card">
+ <div class="card userbar">
   <b id="welcome"></b>
   <button class="secondary" onclick="logout()">Logout</button>
   <p id="netStatus" class="small"></p>
@@ -202,9 +222,7 @@
 
  <section id="operations" class="hidden">
 
-  <div class="card">
-   <h2>Dashboard</h2>
-
+  <div class="card" data-tab="dashboard visits team tools">
    <div class="filter-row">
     <div>
      <label for="dateFilter">Date Filter</label>
@@ -242,9 +260,11 @@
    </div>
 
    <p id="dateFilterMsg" class="small"></p>
+   <button onclick="loadVisits()">Refresh</button>
+  </div>
 
-   <p class="small">Visits by type (selected dates). Tap a type to filter.</p>
-   <div class="grid" id="typeBreakdown"></div>
+  <div class="card" data-tab="dashboard">
+   <h2>Dashboard</h2>
    <p class="small">Visits by status</p>
 
    <div class="grid">
@@ -252,23 +272,27 @@
     <div class="stat" data-status="Pending" onclick="filterVisits('Pending')">Pending<b id="pending">0</b></div>
     <div class="stat" data-status="Assigned" onclick="filterVisits('Assigned')">Assigned<b id="assigned">0</b></div>
     <div class="stat" data-status="Completed" onclick="filterVisits('Completed')">Completed<b id="completed">0</b></div>
-    <div class="stat" data-status="Postponed" onclick="filterVisits('Postponed')">Postponed<b id="postponed">0</b></div>
     <div class="stat" data-status="Delayed" onclick="filterVisits('Delayed')">Delayed<b id="delayed">0</b></div>
-    <div class="stat" data-status="Cancelled" onclick="filterVisits('Cancelled')">Cancelled<b id="cancelled">0</b></div>
-    <div class="stat" data-status="Failed" onclick="filterVisits('Failed')">Failed<b id="failed">0</b></div>
-    <div class="stat" data-status="No Access" onclick="filterVisits('No Access')">No Access<b id="noaccess">0</b></div>
+    <div class="stat" data-status="OTHER" onclick="filterVisits('OTHER')">Other<b id="other">0</b><span class="small">Postponed, Cancelled, Failed, No Access</span></div>
    </div>
 
-   <button onclick="loadVisits()">Refresh</button>
+   <p class="small">Visits by type (selected dates). Tap a type to filter.</p>
+   <div class="grid" id="typeBreakdown"></div>
   </div>
 
-  <div class="card">
+  <div class="card" data-tab="team">
    <h2>Technician Performance</h2>
    <p class="small">Follows the date and visit type filters above. Satisfaction = share of ratings with 4 or 5 stars.</p>
    <div id="performance"></div>
   </div>
 
-  <div class="card">
+  <div class="card hidden" id="teamCard" data-tab="team">
+   <h2>Employee Approvals &amp; Roles</h2>
+   <button onclick="loadTeam()">Refresh</button>
+   <div id="teamList"></div>
+  </div>
+
+  <div class="card" data-tab="new">
    <h2>Add Visit</h2>
 
    <input id="customer" placeholder="Customer">
@@ -315,7 +339,7 @@
    <p id="addMsg"></p>
   </div>
 
-  <div class="card">
+  <div class="card" data-tab="tools">
    <h2>Export &amp; Import</h2>
    <p class="small">Export uses the visits currently shown by the filters.</p>
    <button onclick="exportExcel()">Export Excel</button>
@@ -326,14 +350,24 @@
    <div id="importResult" class="small"></div>
   </div>
 
-  <div class="card hidden" id="teamCard">
-   <h2>Employee Approvals &amp; Roles</h2>
-   <button onclick="loadTeam()">Refresh</button>
-   <div id="teamList"></div>
-  </div>
+  <nav class="tabbar">
+   <button data-go="dashboard" onclick="showTab('dashboard')"><span>▦</span>Dashboard</button>
+   <button data-go="visits" onclick="showTab('visits')"><span>☰</span>Visits</button>
+   <button data-go="new" onclick="showTab('new')"><span>＋</span>New Visit</button>
+   <button data-go="team" onclick="showTab('team')"><span>👤</span>Team</button>
+   <button data-go="tools" onclick="showTab('tools')"><span>⚙</span>Tools</button>
+  </nav>
 
-  <div class="card" id="visitsSection">
+  <div class="card" id="visitsSection" data-tab="visits">
    <h2>Visits</h2>
+   <label class="small" for="statusFilter">Status</label>
+   <select id="statusFilter" onchange="filterVisits(this.value)">
+    <option value="ALL">All statuses</option>
+    <option>Pending</option><option>Assigned</option><option>Dispatched</option><option>On Site</option>
+    <option>Completed</option><option>Delayed</option><option>Postponed</option><option>Cancelled</option>
+    <option>Failed</option><option>No Access</option>
+    <option value="OTHER">Other (Postponed, Cancelled, Failed, No Access)</option>
+   </select>
    <div id="visitsList">Loading...</div>
   </div>
 
@@ -449,65 +483,9 @@ function safe(value){
 
 const ratingToken = new URLSearchParams(window.location.search).get("rate");
 
+/* old QR links: the rating page is now a separate page */
 if(ratingToken){
-
- document.body.innerHTML=`
-  <main>
-   <div class="card" style="max-width:500px;margin:40px auto;text-align:center">
-    <h2>Customer Satisfaction</h2>
-    <p>Please rate your visit</p>
-
-    <div id="ratingStars" style="font-size:36px;margin:20px">
-     ${[1,2,3,4,5].map(n=>
-      `<button type="button" onclick="selectRating(${n})"
-       aria-label="${n} stars" style="width:auto;padding:6px;font-size:36px;background:none;border:0;color:#f5b400">☆</button>`
-     ).join("")}
-    </div>
-
-    <textarea id="ratingComment" placeholder="Your comment (optional)"></textarea>
-    <button id="submitRating" onclick="submitRating()">Submit Rating</button>
-    <p id="ratingMsg"></p>
-   </div>
-  </main>
- `;
-
- window.selectedRating=0;
-
- window.selectRating=function(n){
-  window.selectedRating=n;
-  document.querySelectorAll("#ratingStars button").forEach((b,i)=>{
-   b.textContent=i<n?"★":"☆";
-  });
- };
-
- window.submitRating=async function(){
-
-  if(!window.selectedRating){
-   msg("ratingMsg","Please select a rating.");
-   return;
-  }
-
-  const button=document.getElementById("submitRating");
-  button.disabled=true;
-
-  try{
-   const {error}=await db.rpc("submit_visit_rating",{
-    p_token:ratingToken,
-    p_rating:window.selectedRating,
-    p_comment:document.getElementById("ratingComment").value.trim()||null
-   });
-
-   msg("ratingMsg",error
-    ?"Submission failed: "+error.message
-    :"Thank you for your feedback!");
-
-   if(error)button.disabled=false;
-
-  }catch(error){
-   msg("ratingMsg","Submission failed: "+error.message);
-   button.disabled=false;
-  }
- };
+ location.replace("rate.html?t="+encodeURIComponent(ratingToken));
 }
 
 /* LOGIN */
@@ -655,8 +633,12 @@ function showApp(){
  document.getElementById("frontline").classList.add("hidden");
  document.getElementById("technicianArea").classList.add("hidden");
 
- if(profile.role==="zone_leader"||profile.role==="second_line"){
+ const isOps=profile.role==="zone_leader"||profile.role==="second_line";
+ document.body.classList.toggle("has-tabs",isOps);
+
+ if(isOps){
   document.getElementById("operations").classList.remove("hidden");
+  showTab("dashboard");
   document.getElementById("teamCard").classList.toggle("hidden",profile.is_owner!==true);
 
  }else if(profile.role==="front_line"){
@@ -899,6 +881,7 @@ function updateDashboard(){
 
  const counts={
   total:list.length,
+  other:list.filter(v=>OTHER_STATUSES.includes(v.status)).length,
   pending:list.filter(v=>v.status==="Pending").length,
   assigned:list.filter(v=>v.status==="Assigned").length,
   completed:list.filter(v=>v.status==="Completed").length,
@@ -918,6 +901,7 @@ function updateDashboard(){
   el.classList.toggle("active",el.dataset.status===selectedStatus);
  });
 
+ document.getElementById("statusFilter").value=selectedStatus;
  renderTypeBreakdown();
  renderPerformance(list);
 }
@@ -944,7 +928,7 @@ function renderTypeBreakdown(){
   card.innerHTML=`${safe(option.text)}<b>${count}</b>`;
   card.onclick=()=>{
    select.value=option.value;
-   applyDashboardFilters();
+   filterVisits("ALL");
   };
 
   el.append(card);
@@ -1049,6 +1033,26 @@ function handleDateFilterChange(){
  applyDashboardFilters();
 }
 
+/* TABS. .hidden is used by other rules, so tabs use their own display switch */
+function showTab(name){
+ document.querySelectorAll("#operations [data-tab]").forEach(el=>{
+  el.style.display=el.dataset.tab.split(" ").includes(name)?"":"none";
+ });
+ document.querySelectorAll(".tabbar button").forEach(b=>{
+  b.classList.toggle("active",b.dataset.go===name);
+ });
+ document.getElementById("visitQrBox").classList.add("hidden");
+ window.scrollTo(0,0);
+}
+
+const OTHER_STATUSES=["Postponed","Cancelled","Failed","No Access"];
+
+function matchesStatus(v){
+ if(selectedStatus==="ALL")return true;
+ if(selectedStatus==="OTHER")return OTHER_STATUSES.includes(v.status);
+ return v.status===selectedStatus;
+}
+
 function applyDashboardFilters(){
  updateDashboard();
  renderVisits("visitsList",false);
@@ -1057,14 +1061,8 @@ function applyDashboardFilters(){
 function filterVisits(status){
 
  selectedStatus=status;
- updateDashboard();
- renderVisits("visitsList",false);
-
- const section=document.getElementById("visitsSection");
-
- if(section){
-  section.scrollIntoView({behavior:"smooth",block:"start"});
- }
+ applyDashboardFilters();
+ showTab("visits");
 }
 
 /* RENDER VISITS */
@@ -1102,6 +1100,27 @@ function timerState(v){
  return {start,end,pending:mine.length>0};
 }
 
+/* The visit whose timer is running now, if any */
+function runningVisitId(){
+ const queue=getQueue().filter(e=>!e.error);
+ const fromList=visits.find(v=>{
+  const state=timerState(v);
+  return state.start&&!state.end;
+ });
+ if(fromList)return fromList.id;
+ return queue.find(e=>e.action==="start"&&
+  !queue.some(x=>x.visitId===e.visitId&&x.action==="end"))?.visitId||null;
+}
+
+/* Assigned work, a running timer, and today's finished visits (for the QR) */
+function isForTechnician(v){
+ const state=timerState(v);
+ if(state.end){
+  return localDateString(new Date(state.end))===localDateString(new Date(serverNow()));
+ }
+ return !!state.start||["Assigned","Dispatched","On Site"].includes(v.status);
+}
+
 function tickTimers(){
  document.querySelectorAll(".timer[data-start]").forEach(el=>{
   const end=el.dataset.end?new Date(el.dataset.end).getTime():serverNow();
@@ -1119,10 +1138,7 @@ function addButton(parent,text,handler,className){
 }
 
 function filteredOpsVisits(){
- const result=getDateFilteredVisits();
- return selectedStatus==="ALL"
-  ?result.items
-  :result.items.filter(v=>v.status===selectedStatus);
+ return getDateFilteredVisits().items.filter(matchesStatus);
 }
 
 function renderVisits(target,isTech){
@@ -1138,7 +1154,8 @@ function renderVisits(target,isTech){
 
  el.innerHTML="";
 
- let visibleVisits=visits;
+ let visibleVisits=isTech?visits.filter(isForTechnician):visits;
+ const running=isTech?runningVisitId():null;
 
  if(!isTech){
 
@@ -1194,7 +1211,14 @@ function renderVisits(target,isTech){
    const open=["Pending","Assigned","Dispatched","On Site"].includes(v.status);
 
    if(!state.start&&open){
-    addButton(box,"Start Work",button=>timer(v.id,"start",button));
+    const start=addButton(box,"Start Work",button=>timer(v.id,"start",button));
+    if(running){
+     start.disabled=true;
+     const hint=document.createElement("p");
+     hint.className="small";
+     hint.textContent="End the timer of "+running+" first.";
+     box.append(hint);
+    }
    }
 
    if(state.start&&!state.end){
@@ -1422,6 +1446,14 @@ async function timer(visitId,action,button){
   return;
  }
 
+ const running=runningVisitId();
+
+ if(action==="start"&&running){
+  alert("End the timer of "+running+" first.");
+  renderAll();
+  return;
+ }
+
  queue.push({visitId,action,at:new Date(serverNow()).toISOString()});
 
  if(!writeStore(userKey("queue"),queue)){
@@ -1439,6 +1471,15 @@ async function timer(visitId,action,button){
 
  if(action==="end"&&v&&v.visit_ended_at){
   await showQr(visitId);
+ }
+}
+
+/* drop visits that were reassigned or closed while the app is open */
+async function refreshTechnician(){
+ if(profile.role!=="technician"||syncing)return;
+ const {data,error}=await db.rpc("list_visits");
+ if(!error&&JSON.stringify(data||[])!==JSON.stringify(visits)){
+  await loadVisits();
  }
 }
 
@@ -1571,7 +1612,7 @@ async function showQr(visitId){
   return;
  }
 
- const url="https://sameh-ghonim.github.io/zone-operations-tracker/?rate="+encodeURIComponent(token);
+ const url=new URL("rate.html?t="+encodeURIComponent(token),location.href).href;
  const box=document.getElementById("visitQrBox");
  const code=document.getElementById("visitQrCode");
 
@@ -1828,24 +1869,45 @@ async function importVisits(){
   }
 
   const rows=XLSX.utils.sheet_to_json(book.Sheets.Visits,{defval:""});
+  const today=localDateString(new Date());
+  const past=rows.map(r=>cellDate(r["Visit Date"])).filter(d=>isValidDate(d)&&d<today);
+
+  if(past.length&&!confirm(past.length+" row(s) have a date before today (first one: "+past[0]+"). Import anyway?")){
+   output.textContent="Import cancelled. Fix the Visit Date column (YYYY-MM-DD) and try again.";
+   return;
+  }
+
+  const dates=[];
   const seen=new Set();
   const problems=[];
   let created=0;
 
   for(let i=0;i<rows.length;i++){
    try{
-    const {error}=await db.rpc("create_visit_by_email",rowToArgs(rows[i],seen));
+    const args=rowToArgs(rows[i],seen);
+    const {error}=await db.rpc("create_visit_by_email",args);
     if(error){
      throw new Error(isDuplicateSrIdError(error)?"SR ID already exists":error.message);
     }
     created++;
+    dates.push(args.p_date);
    }catch(error){
     problems.push("Row "+(i+2)+": "+error.message);
    }
    output.textContent="Importing... "+(i+1)+" / "+rows.length;
   }
 
+  dates.sort();
+
+  if(created){
+   document.getElementById("dateFilter").value="all";
+   document.getElementById("typeFilter").value="ALL";
+   selectedStatus="ALL";
+   handleDateFilterChange();
+  }
+
   output.innerHTML=`<p><b>${created} created, ${problems.length} not imported.</b></p>`+
+   (created?`<p>Visit dates: ${safe(dates[0])} to ${safe(dates[dates.length-1])}. Filters were reset to show them.</p>`:"")+
    problems.map(p=>`<div>${safe(p)}</div>`).join("");
 
   await loadVisits();
@@ -2159,6 +2221,7 @@ if(!ratingToken){
 
   updateNetStatus();
   await syncQueue();
+  await refreshTechnician();
  };
 
  window.addEventListener("online",resume);

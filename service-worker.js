@@ -1,8 +1,10 @@
-const CACHE_NAME = "zone-operations-v4.2";
+const CACHE_NAME = "zone-operations-v5.0";
 
 const APP_FILES = [
   "./",
-  "./manifest.json"
+  "./manifest.json",
+  "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2",
+  "https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"
 ];
 
 self.addEventListener("install", event => {
@@ -34,9 +36,11 @@ self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
 
+  // Own files and the two libraries the app needs to open offline.
+  // Supabase API requests are never cached.
   if (
     request.method !== "GET" ||
-    url.origin !== self.location.origin
+    (url.origin !== self.location.origin && !APP_FILES.includes(request.url))
   ) return;
 
   event.respondWith(
@@ -49,6 +53,8 @@ self.addEventListener("fetch", event => {
         }
         return response;
       })
-      .catch(() => caches.match(request))
+      .catch(() => caches.match(request)
+        .then(cached => cached ||
+          (request.mode === "navigate" ? caches.match("./") : undefined)))
   );
 });

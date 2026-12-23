@@ -167,6 +167,12 @@ button:disabled{opacity:.65;cursor:wait}
    <h2>My Assigned Visits</h2>
    <button onclick="loadVisits()">Refresh</button>
    <div id="techVisits"></div>
+   <div id="visitQrBox" class="card hidden">
+  <h3>Customer Satisfaction QR</h3>
+  <p>Ask the customer to scan this QR code and rate the visit.</p>
+  <div id="visitQrCode"></div>
+  <button class="secondary" onclick="document.getElementById('visitQrBox').classList.add('hidden')">Close</button>
+</div>
   </div>
  </section>
 </section>
@@ -441,7 +447,36 @@ function renderVisits(target,isTech){
 async function timer(id,action){
  const {error}=await db.rpc(action,{p_visit_id:id});
  if(error){alert(error.message);return;}
- alert("Timer updated successfully");
+
+ if(action==="end_my_visit_timer"){
+   const {data,error:qrError}=await db.rpc("create_visit_rating_qr",{
+     p_visit_id:id
+   });
+
+   if(qrError){
+     alert("Visit ended, but QR creation failed: "+qrError.message);
+     await loadVisits();
+     return;
+   }
+
+   const token=Array.isArray(data)?data[0]?.token:(typeof data==="string"?data:data?.token);
+   if(!token){
+     alert("Visit ended, but no QR token was returned.");
+     await loadVisits();
+     return;
+   }
+
+   document.getElementById("visitQrBox").classList.remove("hidden");
+   document.getElementById("visitQrCode").innerHTML="";
+   new QRCode(document.getElementById("visitQrCode"),{
+     text:"https://sameh-ghonim.github.io/zone-operations-tracker/?rate="+encodeURIComponent(token),
+     width:220,
+     height:220
+   });
+ }else{
+   alert("Timer started successfully");
+ }
+
  await loadVisits();
 }
 

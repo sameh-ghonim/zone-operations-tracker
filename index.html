@@ -597,9 +597,32 @@ function safe(value){
  }[c]));
 }
 
-db.auth.getSession().then(async({data})=>{
- if(data.session)await startApp();
-});
+document.getElementById("searchResult").innerHTML=`
+  <div class="visit">
+   <b>${safe(v.id)}</b>
+   <p>Request ID: ${safe(v.request_id)}</p>
+   <p>Compound: ${safe(v.compound)}</p>
+   <p>Type: ${safe(v.type)}</p>
+   <p>Status: ${safe(v.status)}</p>
+   <p>Latest update: ${safe(v.latest_update)}</p>
+  </div>
+ `;
+}
+
+function safe(value){
+ return String(value??"").replace(/[&<>"']/g,c=>({
+  "&":"&amp;",
+  "<":"&lt;",
+  ">":"&gt;",
+  '"':"&quot;",
+  "'":"&#39;"
+ }[c])); 
+}
+if(!ratingToken){
+ db.auth.getSession().then(async({data})=>{
+  if(data.session)await startApp();
+ });
+}
 </script>
 
 <!-- PWA AUTOMATIC UPDATE -->

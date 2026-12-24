@@ -1,4 +1,4 @@
-const CACHE_NAME = "zone-operations-v5.5";
+const CACHE_NAME = "zone-operations-v5.6";
 
 const APP_FILES = [
   "./",

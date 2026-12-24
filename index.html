@@ -229,6 +229,7 @@
      <select id="dateFilter" onchange="handleDateFilterChange()">
       <option value="all">All Time</option>
       <option value="today">Today</option>
+      <option value="tomorrow">Tomorrow</option>
       <option value="week">This Week</option>
       <option value="lastweek">Last Week</option>
       <option value="month">This Month</option>
@@ -273,6 +274,7 @@
     <div class="stat" data-status="Assigned" onclick="filterVisits('Assigned')">Assigned<b id="assigned">0</b></div>
     <div class="stat" data-status="Completed" onclick="filterVisits('Completed')">Completed<b id="completed">0</b></div>
     <div class="stat" data-status="Delayed" onclick="filterVisits('Delayed')">Delayed<b id="delayed">0</b></div>
+    <div class="stat" data-status="ACTION" onclick="filterVisits('ACTION')">Needs action<b id="action">0</b></div>
     <div class="stat" data-status="OTHER" onclick="filterVisits('OTHER')">Other<b id="other">0</b><span class="small">Postponed, Cancelled, Failed, No Access</span></div>
    </div>
 
@@ -366,6 +368,7 @@
     <option>Pending</option><option>Assigned</option><option>Dispatched</option><option>On Site</option>
     <option>Completed</option><option>Delayed</option><option>Postponed</option><option>Cancelled</option>
     <option>Failed</option><option>No Access</option>
+    <option value="ACTION">Needs action (technician reports)</option>
     <option value="OTHER">Other (Postponed, Cancelled, Failed, No Access)</option>
    </select>
    <div id="visitsList">Loading...</div>
@@ -420,6 +423,16 @@ let events = [];
 let ratings = {};
 let syncing = false;
 let offlineMode = false;
+let form = null; /* open technician form: {visitId, type:"end"|"update", at} */
+
+const TECH_KINDS={
+ update:"Technician update",
+ no_answer:"Customer not answering",
+ postpone:"Customer asked to postpone",
+ cancel:"Customer cancelled"
+};
+const PROBLEMS=[TECH_KINDS.no_answer,TECH_KINDS.postpone,TECH_KINDS.cancel];
+const TECH_LABELS=[...Object.values(TECH_KINDS),"Work report"];
 
 const STATUSES=[
  "Pending","Assigned","Dispatched","On Site",
@@ -668,7 +681,7 @@ async function logout(){
 
  if(getQueue().length){
   await syncQueue();
-  if(getQueue().length&&!confirm("Some timer events are not synced yet. They stay on this device and sync when you log in again. Log out?")){
+  if(getQueue().length&&!confirm("Some work records are not synced yet. They stay on this device and sync when you log in again. Log out?")){
    return;
   }
  }
@@ -760,7 +773,7 @@ function updateNetStatus(){
 
  msg("netStatus",
   (!navigator.onLine||offlineMode?"Offline: showing data saved on this device. ":"")+
-  (waiting?waiting+" timer event(s) waiting to sync.":"")
+  (waiting?waiting+" item(s) waiting to sync.":"")
  );
 
  renderSyncIssues();
@@ -785,6 +798,13 @@ function getDateBounds(){
 
  if(mode==="today"){
   return {start:todayText,end:todayText};
+ }
+
+ if(mode==="tomorrow"){
+  const next=new Date(today);
+  next.setDate(next.getDate()+1);
+  const nextText=localDateString(next);
+  return {start:nextText,end:nextText};
  }
 
  if(mode==="week"){
@@ -886,6 +906,7 @@ function updateDashboard(){
 
  const counts={
   total:list.length,
+  action:list.filter(v=>needsAction(v.id)).length,
   other:list.filter(v=>OTHER_STATUSES.includes(v.status)).length,
   pending:list.filter(v=>v.status==="Pending").length,
   assigned:list.filter(v=>v.status==="Assigned").length,
@@ -1054,6 +1075,7 @@ const OTHER_STATUSES=["Postponed","Cancelled","Failed","No Access"];
 
 function matchesStatus(v){
  if(selectedStatus==="ALL")return true;
+ if(selectedStatus==="ACTION")return needsAction(v.id);
  if(selectedStatus==="OTHER")return OTHER_STATUSES.includes(v.status);
  return v.status===selectedStatus;
 }
@@ -1080,6 +1102,91 @@ function latestStatusComment(visitId){
   e.note!=="Visit details edited"&&
   !String(e.note).startsWith("Assigned to ")
  );
+}
+
+/* A reported problem stays flagged until Operations acts or work starts */
+function needsAction(visitId){
+ const last=events.find(e=>e.visit_id===visitId&&
+  (PROBLEMS.includes(e.status)||STATUSES.includes(e.status)||e.status==="Visit timer started"));
+ return !!last&&PROBLEMS.includes(last.status);
+}
+
+function newId(){
+ if(crypto.randomUUID)return crypto.randomUUID();
+ const b=crypto.getRandomValues(new Uint8Array(16));
+ b[6]=b[6]&15|64;
+ b[8]=b[8]&63|128;
+ const h=[...b].map(x=>x.toString(16).padStart(2,"0")).join("");
+ return h.slice(0,8)+"-"+h.slice(8,12)+"-"+h.slice(12,16)+"-"+h.slice(16,20)+"-"+h.slice(20);
+}
+
+function techForm(v){
+
+ const panel=document.createElement("div");
+ panel.className="techform";
+ const ending=form.type==="end";
+
+ const kind=document.createElement("select");
+ kind.dataset.keep="kind:"+v.id;
+ Object.entries(TECH_KINDS).forEach(([key,label])=>kind.add(new Option(label,key)));
+
+ const date=document.createElement("input");
+ date.type="date";
+ date.dataset.keep="newdate:"+v.id;
+
+ const dateLabel=document.createElement("label");
+ dateLabel.className="small hidden";
+ dateLabel.textContent="New date the customer asked for (optional)";
+ dateLabel.append(date);
+ kind.onchange=()=>dateLabel.classList.toggle("hidden",kind.value!=="postpone");
+
+ const text=document.createElement("textarea");
+ text.maxLength=900;
+ text.dataset.keep="tech:"+v.id;
+ text.placeholder=ending?"What did you do in this visit? (required)":"What happened? (required)";
+
+ if(!ending)panel.append(kind,dateLabel);
+ panel.append(text);
+
+ addButton(panel,ending?"Save and End Work":"Send Update",async button=>{
+
+  const comment=text.value.trim();
+
+  if(!comment){
+   alert("Comment is required");
+   return;
+  }
+
+  const note={visitId:v.id,action:"note",id:newId(),at:new Date(serverNow()).toISOString()};
+
+  if(ending){
+   await timer(v.id,"end",button,[{...note,kind:"work",comment}],form.at);
+  }else{
+   const extra=kind.value==="postpone"&&date.value?" (requested new date: "+date.value+")":"";
+   await sendNotes([{...note,kind:kind.value,comment:comment+extra}]);
+  }
+ });
+
+ addButton(panel,"Cancel",()=>{
+  form=null;
+  renderAll();
+ },"secondary");
+
+ return panel;
+}
+
+async function sendNotes(notes){
+
+ if(!writeStore(userKey("queue"),[...getQueue(),...notes])){
+  alert("This device cannot save data. The update was not recorded.");
+  return;
+ }
+
+ form=null;
+ document.querySelectorAll("#techVisits .techform").forEach(el=>el.remove());
+ updateNetStatus();
+ renderAll();
+ await syncQueue();
 }
 
 function formatDateTime(value){
@@ -1184,6 +1291,7 @@ function renderVisits(target,isTech){
   box.dataset.id=v.id;
 
   const comment=latestStatusComment(v.id);
+  const report=events.find(e=>e.visit_id===v.id&&TECH_LABELS.includes(e.status));
   const state=timerState(v);
   const rating=ratings[v.id];
   const preference=v.visit_time_preference==="Specific Time"
@@ -1194,6 +1302,7 @@ function renderVisits(target,isTech){
 
   box.innerHTML=`
    <b>${safe(v.id)}</b> — ${safe(v.customer)}
+   ${!isTech&&needsAction(v.id)?`<p style="color:var(--red)"><b>⚠ Needs action</b></p>`:""}
    <p>SR ID: <b>${safe(String(v.sr_id??"").trim()||"Legacy / Not assigned")}</b></p>
    <p>${safe(v.compound)} | ${safe(v.type)} | Priority: ${safe(v.priority)}</p>
    <p>Technician: ${safe(v.technician)}</p>
@@ -1203,6 +1312,7 @@ function renderVisits(target,isTech){
    <p>Latest status comment: ${comment
      ?`${safe(comment.note)} <span class="small">(${safe(comment.status)}, ${safe(comment.by)}, ${safe(formatDateTime(comment.at))})</span>`
      :"None yet"}</p>
+   ${report?`<p>Technician: <b>${safe(report.status)}</b> — ${safe(report.note)} <span class="small">(${safe(report.by)}, ${safe(formatDateTime(report.at))})</span></p>`:""}
    <p>Work duration: ${Number(minutes)||0} minutes</p>
    ${state.start?`<div class="timer" data-start="${safe(state.start)}" data-end="${safe(state.end||"")}"></div>`:""}
    ${state.pending?`<p class="small">Saved on this device, waiting to sync.</p>`:""}
@@ -1224,8 +1334,20 @@ function renderVisits(target,isTech){
     }
    }
 
-   if(state.start&&!state.end){
-    addButton(box,"End Work",button=>timer(v.id,"end",button),"secondary");
+   if(form&&form.visitId===v.id){
+    box.append(techForm(v));
+   }else{
+    if(state.start&&!state.end){
+     /* the end time is the moment this is pressed, not when the comment is saved */
+     addButton(box,"End Work",()=>{
+      form={visitId:v.id,type:"end",at:new Date(serverNow()).toISOString()};
+      renderAll();
+     },"secondary");
+    }
+    addButton(box,"Add Update",()=>{
+     form={visitId:v.id,type:"update"};
+     renderAll();
+    },"secondary");
    }
   }
 
@@ -1386,7 +1508,7 @@ async function toggleHistory(visitId,box){
   :"No history available.";
 }
 
-function toggleEdit(v,box){
+async function toggleEdit(v,box){
 
  const old=box.querySelector(".edit");
 
@@ -1423,7 +1545,25 @@ function toggleEdit(v,box){
  const priority=field("Priority",v.priority,null,["Normal","High","VIP"]);
  const description=field("Description",v.description);
 
- addButton(panel,"Save Changes",async button=>{
+ const techLabel=document.createElement("label");
+ techLabel.className="small";
+ techLabel.textContent="Technician";
+ const technician=document.createElement("select");
+ techLabel.append(technician);
+ panel.append(techLabel);
+
+ const locked=!!v.visit_started_at||["Completed","Cancelled","Failed"].includes(v.status);
+ technician.add(new Option(v.technician+" (current)",""));
+ technician.disabled=true;
+
+ if(locked){
+  const why=document.createElement("p");
+  why.className="small";
+  why.textContent="The technician cannot be changed after work has started or the visit is closed.";
+  panel.append(why);
+ }
+
+ const save=addButton(panel,"Save Changes",async button=>{
 
   if(!customer.value.trim()||!compound.value.trim()||!date.value||!time.value||!/^[1-9]\d*$/.test(sla.value)){
    alert("Customer, compound, date, time and a positive SLA are required.");
@@ -1449,18 +1589,37 @@ function toggleEdit(v,box){
    p_request_id:v.request_id
   });
 
-  if(ok){
-   panel.remove();
-   await loadVisits();
+  if(!ok)return;
+
+  /* reassigning also sets the status to Assigned */
+  if(technician.value){
+   await run(button,"assign_visit_technician",{p_visit_id:v.id,p_email:technician.value});
   }
+
+  panel.remove();
+  await loadVisits();
  });
 
  box.append(panel);
+
+ if(locked)return;
+
+ const {data,error}=await db.rpc("list_profiles");
+
+ if(error){
+  alert("Could not load the technicians: "+error.message);
+  return;
+ }
+
+ (data||[])
+  .filter(p=>p.role==="technician"&&p.is_active&&p.id!==v.technician_id)
+  .forEach(p=>technician.add(new Option(p.display_name+" — "+p.email,p.email)));
+ technician.disabled=false;
 }
 
 /* TECHNICIAN TIMER (saved on the device first, then synced) */
 
-async function timer(visitId,action,button){
+async function timer(visitId,action,button,notes=[],at=null){
 
  button.disabled=true;
 
@@ -1478,7 +1637,7 @@ async function timer(visitId,action,button){
   return;
  }
 
- queue.push({visitId,action,at:new Date(serverNow()).toISOString()});
+ queue.push({visitId,action,at:at||new Date(serverNow()).toISOString()},...notes);
 
  if(!writeStore(userKey("queue"),queue)){
   button.disabled=false;
@@ -1486,6 +1645,8 @@ async function timer(visitId,action,button){
   return;
  }
 
+ form=null;
+ document.querySelectorAll("#techVisits .techform").forEach(el=>el.remove());
  updateNetStatus();
  renderAll();
 
@@ -1521,16 +1682,24 @@ async function syncQueue(){
    let result;
 
    try{
-    result=await db.rpc("sync_visit_timer",{
-     p_visit_id:item.visitId,
-     p_action:item.action,
-     p_at:item.at
-    });
+    result=item.action==="note"
+     ?await db.rpc("add_technician_update",{
+       p_visit_id:item.visitId,
+       p_kind:item.kind,
+       p_comment:item.comment,
+       p_at:item.at,
+       p_client_id:item.id
+      })
+     :await db.rpc("sync_visit_timer",{
+       p_visit_id:item.visitId,
+       p_action:item.action,
+       p_at:item.at
+      });
    }catch(error){
     break;
    }
 
-   const same=e=>e.visitId===item.visitId&&e.action===item.action;
+   const same=e=>e.visitId===item.visitId&&e.action===item.action&&e.id===item.id;
 
    if(!result.error){
     writeStore(userKey("queue"),getQueue().filter(e=>!same(e)));
@@ -1542,7 +1711,7 @@ async function syncQueue(){
 
     const saved=Array.isArray(result.data)?result.data[0]:result.data;
     const i=visits.findIndex(v=>v.id===item.visitId);
-    if(saved&&i>=0){
+    if(item.action!=="note"&&saved&&i>=0){
      visits[i]=saved;
      saveCache();
     }
@@ -1587,9 +1756,9 @@ function renderSyncIssues(){
 
   const box=document.createElement("div");
   box.className="visit";
-  box.textContent="Not synced: "+item.action+" work for "+item.visitId+" at "+formatDateTime(item.at)+". "+item.error;
+  box.textContent="Not synced: "+(item.action==="note"?"update \""+item.comment+"\"":item.action+" work")+" for "+item.visitId+" at "+formatDateTime(item.at)+". "+item.error;
 
-  const others=()=>getQueue().filter(e=>!(e.visitId===item.visitId&&e.action===item.action));
+  const others=()=>getQueue().filter(e=>!(e.visitId===item.visitId&&e.action===item.action&&e.id===item.id));
 
   addButton(box,"Retry",async()=>{
    writeStore(userKey("queue"),getQueue().map(e=>({...e,error:undefined})));
@@ -1739,6 +1908,7 @@ function exportRows(){
    "Technician":v.technician,
    "Status":v.status,
    "Latest Comment":comment?comment.note:"",
+   "Technician Report":events.find(e=>e.visit_id===v.id&&TECH_LABELS.includes(e.status))?.note||"",
    "Visit Date":v.date,
    "Visit Time":String(v.time||"").slice(0,5),
    "Visit Time Preference":v.visit_time_preference||"",

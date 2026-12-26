@@ -321,6 +321,7 @@
 
    <input id="customer" placeholder="Customer">
    <input id="compound" placeholder="Compound">
+   <input id="unit" placeholder="Unit (optional)">
 
    <select id="type">
     <option>Installation</option>
@@ -329,24 +330,17 @@
     <option>VIP Support</option>
    </select>
 
-   <input id="technicianEmail" type="email" placeholder="Technician registered email (required)" onchange="checkTechnician()">
-   <p id="technicianCheck" class="small"></p>
-   <input id="requestId" placeholder="Request ID">
+   <select id="technicianEmail"><option value="">Technician (required)</option></select>
+   <input id="contactNumber" type="tel" inputmode="tel" placeholder="Contact Number (optional)">
    <input id="srId" placeholder="SR ID (required)" required>
    <input id="visitDate" type="date">
-   <input id="visitTime" type="time">
-
-   <select id="visitTimePreference" onchange="handleTimePreferenceChange()" required>
-    <option value="" selected disabled>Visit Time Preference (required)</option>
+   <select id="shift" onchange="fillTimes(document.getElementById('visitTime'),this.value)" required>
+    <option value="" selected disabled>Shift (required)</option>
     <option value="Morning">Morning</option>
     <option value="Night">Night</option>
-    <option value="Specific Time">Specific Time</option>
    </select>
 
-   <div id="specificTimeWrap" class="hidden">
-    <label for="specificTime" class="small">Specific Time (10:00 - 18:00)</label>
-    <input id="specificTime" type="time" min="10:00" max="18:00">
-   </div>
+   <select id="visitTime"><option value="">Visit Time (optional) — choose Shift first</option></select>
 
    <input id="sla" type="number" value="24" placeholder="SLA hours">
 
@@ -760,6 +754,7 @@ async function loadVisits(){
   if(!history.error)events=history.data||[];
 
   if(profile.role!=="technician"){
+   await loadTechnicians();
    const rated=await db.rpc("list_visit_ratings");
    ratings={};
    if(!rated.error)(rated.data||[]).forEach(r=>ratings[r.visit_id]=r);
@@ -1316,20 +1311,22 @@ function renderVisits(target,isTech){
   const report=events.find(e=>e.visit_id===v.id&&TECH_LABELS.includes(e.status));
   const state=timerState(v);
   const rating=ratings[v.id];
-  const preference=v.visit_time_preference==="Specific Time"
-   ?"Specific Time "+String(v.specific_time||"").slice(0,5)
+  const shift=v.visit_time_preference==="Specific Time"
+   ?"Specific Time "+timeLabel(v.specific_time)
    :(v.visit_time_preference||"Not specified");
-  const minutes=v.duration_minutes??(state.start&&state.end
+ const minutes=v.duration_minutes??(state.start&&state.end
    ?Math.round((new Date(state.end)-new Date(state.start))/60000):0);
 
   box.innerHTML=`
    <b>${safe(v.id)}</b> — ${safe(v.customer)}
    ${!isTech&&needsAction(v.id)?`<p style="color:var(--red)"><b>⚠ Needs action</b></p>`:""}
    <p>SR ID: <b>${safe(String(v.sr_id??"").trim()||"Legacy / Not assigned")}</b></p>
-   <p>${safe(v.compound)} | ${safe(v.type)} | Priority: ${safe(v.priority)}</p>
+   <p>${safe(v.type)} | Priority: ${safe(v.priority)}</p>
+   <p>Compound: <b>${safe(v.compound)}</b>${v.unit?` | Unit: <b>${safe(v.unit)}</b>`:""}</p>
+   ${v.request_id?`<p>Contact Number: <a href="tel:${safe(String(v.request_id).replace(/[^\d+]/g,""))}" style="color:var(--red)"><b dir="ltr">${safe(v.request_id)}</b></a></p>`:""}
    <p>Technician: ${safe(v.technician)}</p>
    <p>Status: <b>${safe(v.status)}</b></p>
-   <p class="small">Date: ${safe(v.date)} | Time: ${safe(String(v.time||"").slice(0,5))} | Preference: ${safe(preference)}</p>
+   <p class="small">Date: ${safe(v.date)} | Shift: ${safe(shift)}${v.time?` | Visit Time: ${safe(timeLabel(v.time))}`:""}</p>
    ${v.description?`<p class="small">Description: ${safe(v.description)}</p>`:""}
    <p>Latest status comment: ${comment
      ?`${safe(comment.note)} <span class="small">(${safe(comment.status)}, ${safe(comment.by)}, ${safe(formatDateTime(comment.at))})</span>`
@@ -1381,15 +1378,16 @@ function renderVisits(target,isTech){
 
   if(!isTech&&!["Completed","Cancelled","Failed"].includes(v.status)&&!v.visit_started_at){
 
-   const email=document.createElement("input");
-   email.type="email";
-   email.placeholder="Technician email to assign / reassign";
+   const email=document.createElement("select");
+   email.add(new Option("Choose technician to assign / reassign",""));
+   technicians.filter(p=>p.id!==v.technician_id)
+    .forEach(p=>email.add(new Option(p.display_name+" — "+p.email,p.email)));
    email.dataset.keep="email:"+v.id;
    box.append(email);
 
    addButton(box,"Assign Technician",async button=>{
     if(!email.value.trim()){
-     alert("Enter the technician's email.");
+     alert("Choose a technician.");
      return;
     }
     const ok=await run(button,"assign_visit_technician",{p_visit_id:v.id,p_email:email.value.trim()});
@@ -1560,9 +1558,17 @@ async function toggleEdit(v,box){
 
  const customer=field("Customer",v.customer);
  const compound=field("Compound",v.compound);
+ const unit=field("Unit (optional)",v.unit);
+ const contact=field("Contact Number (optional)",v.request_id,"tel");
  const type=field("Visit Type",v.type,null,["Installation","Technical Support","Maintenance","VIP Support"]);
  const date=field("Visit Date",v.date,"date");
- const time=field("Visit Time",String(v.time||"").slice(0,5),"time");
+ const oldShift=SHIFT_HOURS[v.visit_time_preference]?v.visit_time_preference:"";
+ const oldTime=String(v.time||"").slice(0,5);
+ const shift=field("Shift",oldShift,null,["","Morning","Night"]);
+ shift.options[0].text="Choose shift";
+ const time=field("Visit Time (optional)","",null,[""]);
+ fillTimes(time,oldShift,oldTime);
+ shift.onchange=()=>fillTimes(time,shift.value,time.value);
  const sla=field("SLA hours",v.sla,"number");
  const priority=field("Priority",v.priority,null,["Normal","High","VIP"]);
  const description=field("Description",v.description);
@@ -1587,8 +1593,8 @@ async function toggleEdit(v,box){
 
  const save=addButton(panel,"Save Changes",async button=>{
 
-  if(!customer.value.trim()||!compound.value.trim()||!date.value||!time.value||!/^[1-9]\d*$/.test(sla.value)){
-   alert("Customer, compound, date, time and a positive SLA are required.");
+  if(!customer.value.trim()||!compound.value.trim()||!date.value||!shift.value||!/^[1-9]\d*$/.test(sla.value)){
+   alert("Customer, compound, date, shift and a positive SLA are required.");
    return;
   }
 
@@ -1600,7 +1606,7 @@ async function toggleEdit(v,box){
    p_technician:v.technician,
    p_technician_id:v.technician_id,
    p_date:date.value,
-   p_time:time.value,
+   p_time:time.value||null,
    p_sla:Number(sla.value),
    p_priority:priority.value,
    p_equipment_ref:v.equipment_ref,
@@ -1608,7 +1614,9 @@ async function toggleEdit(v,box){
    p_result:v.result,
    p_first_time_fix:v.first_time_fix,
    p_repeat_visit:v.repeat_visit,
-   p_request_id:v.request_id
+   p_request_id:contact.value.trim()||null,
+   p_unit:unit.value.trim(),
+   p_visit_time_preference:shift.value
   });
 
   if(!ok)return;
@@ -1897,8 +1905,8 @@ async function loadTeam(){
 /* EXPORT AND BULK IMPORT */
 
 const TEMPLATE_HEADERS=[
- "SR ID","Customer","Compound","Visit Type","Technician Email","Visit Date","Visit Time",
- "SLA Hours","Priority","Visit Time Preference","Specific Time","Asset ID","Request ID","Description"
+ "SR ID","Customer","Compound","Unit","Contact Number","Visit Type","Technician Email",
+ "Visit Date","Shift","Visit Time","SLA Hours","Priority","Asset ID","Description"
 ];
 
 function loadXlsx(){
@@ -1926,20 +1934,20 @@ function exportRows(){
    "Visit ID":v.id,
    "Customer":v.customer,
    "Compound":v.compound,
+   "Unit":v.unit||"",
+   "Contact Number":v.request_id||"",
    "Visit Type":v.type,
    "Technician":v.technician,
    "Status":v.status,
    "Latest Comment":comment?comment.note:"",
    "Technician Report":events.find(e=>e.visit_id===v.id&&TECH_LABELS.includes(e.status))?.note||"",
    "Visit Date":v.date,
+   "Shift":v.visit_time_preference||"",
    "Visit Time":String(v.time||"").slice(0,5),
-   "Visit Time Preference":v.visit_time_preference||"",
-   "Specific Time":String(v.specific_time||"").slice(0,5),
    "Priority":v.priority,
    "SLA Hours":v.sla,
    "Duration (min)":v.duration_minutes??"",
    "Asset ID":v.equipment_ref||"",
-   "Request ID":v.request_id||"",
    "Rating":rating?rating.rating:"",
    "Customer Feedback":rating?rating.comment||"":""
   };
@@ -1985,7 +1993,7 @@ function exportPdf(){
   return;
  }
 
- const columns=["SR ID","Visit ID","Customer","Compound","Visit Type","Technician","Status","Latest Comment","Visit Date","Visit Time","Duration (min)","Rating"];
+ const columns=["SR ID","Visit ID","Customer","Compound","Unit","Contact Number","Visit Type","Technician","Status","Latest Comment","Visit Date","Shift","Visit Time","Duration (min)","Rating"];
 
  document.getElementById("printArea").innerHTML=`
   <h2>Zone Operations — Visits (${rows.length})</h2>
@@ -2036,21 +2044,27 @@ function rowToArgs(row,seen){
  const date=cellDate(row["Visit Date"]);
  if(!isValidDate(date))throw new Error("Visit Date must be YYYY-MM-DD");
 
- const time=cellTime(row["Visit Time"]);
- if(!isValidTime(time))throw new Error("Visit Time must be HH:MM");
-
  const sla=Number(text("SLA Hours")||24);
  if(!Number.isInteger(sla)||sla<1)throw new Error("SLA Hours must be a positive whole number");
 
- const preference=pick("Visit Time Preference",["Morning","Night","Specific Time"],"");
+ /* files made from the old template still use the old column names */
+ const shiftText=text("Shift")||text("Visit Time Preference");
+ const shift=["Morning","Night"].find(o=>o.toLowerCase()===shiftText.toLowerCase());
+ if(!shift)throw new Error("Shift is required: Morning or Night");
 
- let specific=null;
- if(preference==="Specific Time"){
-  specific=cellTime(row["Specific Time"]);
-  if(!isValidTime(specific)||specific<"10:00"||specific>"18:00"){
-   throw new Error("Specific Time must be between 10:00 and 18:00");
+ let time=null;
+ if(text("Visit Time")){
+  time=cellTime(row["Visit Time"]).slice(0,5);
+  if(!isValidTime(time)||!inShift(shift,time)){
+   throw new Error(shift==="Morning"
+    ?"Morning Visit Time must be between 10:00 and 14:00"
+    :"Night Visit Time must be between 14:00 and 18:00");
   }
  }
+
+ /* Excel drops the leading zero of a mobile number typed as a number */
+ let contact=text("Contact Number")||text("Request ID");
+ if(/^1[0125]\d{8}$/.test(contact))contact="0"+contact;
 
  return {
   p_customer:text("Customer"),
@@ -2063,10 +2077,11 @@ function rowToArgs(row,seen){
   p_priority:pick("Priority",["Normal","High","VIP"],"Normal"),
   p_equipment_ref:text("Asset ID")||null,
   p_description:text("Description"),
-  p_request_id:text("Request ID")||null,
+  p_request_id:contact||null,
+  p_unit:text("Unit")||null,
   p_sr_id:sr,
-  p_visit_time_preference:preference,
-  p_specific_time:specific
+  p_visit_time_preference:shift,
+  p_specific_time:null
  };
 }
 
@@ -2146,18 +2161,51 @@ async function importVisits(){
  }
 }
 
-/* ADD VISIT */
+/* SHIFT, VISIT TIME, TECHNICIANS */
 
-function handleTimePreferenceChange(){
+const SHIFT_HOURS={Morning:[10,14],Night:[14,18]};
 
- const specific=document.getElementById("visitTimePreference").value==="Specific Time";
-
- document.getElementById("specificTimeWrap").classList.toggle("hidden",!specific);
-
- if(!specific){
-  document.getElementById("specificTime").value="";
- }
+function timeLabel(value){
+ const t=String(value||"").slice(0,5);
+ if(!t)return "";
+ const h=Number(t.slice(0,2));
+ return (h%12||12)+t.slice(2)+(h<12?" AM":" PM");
 }
+
+function inShift(shift,time){
+ const hours=SHIFT_HOURS[shift];
+ return !!hours&&time>=hours[0]+":00"&&time<=hours[1]+":00";
+}
+
+/* only the times of the chosen shift can be picked */
+function fillTimes(select,shift,current=""){
+ select.innerHTML="";
+ const hours=SHIFT_HOURS[shift];
+ select.add(new Option(hours?"Visit Time (optional)":"Visit Time (optional) — choose Shift first",""));
+ if(!hours)return;
+ const times=[];
+ for(let m=hours[0]*60;m<=hours[1]*60;m+=30){
+  times.push(String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0"));
+ }
+ if(current&&inShift(shift,current)&&!times.includes(current))times.push(current);
+ times.sort().forEach(t=>select.add(new Option(timeLabel(t),t)));
+ select.value=times.includes(current)?current:"";
+}
+
+let technicians=[];
+
+async function loadTechnicians(){
+ const {data,error}=await db.rpc("list_profiles");
+ if(error)return;
+ technicians=(data||[]).filter(p=>p.role==="technician"&&p.is_active);
+ const select=document.getElementById("technicianEmail");
+ const chosen=select.value;
+ select.length=1;
+ technicians.forEach(p=>select.add(new Option(p.display_name+" — "+p.email,p.email)));
+ select.value=technicians.some(p=>p.email===chosen)?chosen:"";
+}
+
+/* ADD VISIT */
 
 function isDuplicateSrIdError(error){
 
@@ -2180,35 +2228,16 @@ function isValidTime(value){
  return /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(value);
 }
 
-async function checkTechnician(){
-
- const email=document.getElementById("technicianEmail").value.trim();
-
- if(!email){
-  msg("technicianCheck","");
-  return;
- }
-
- msg("technicianCheck","Checking...");
-
- const {data,error}=await db.rpc("find_technician",{p_email:email});
- const found=Array.isArray(data)?data[0]:data;
-
- if(document.getElementById("technicianEmail").value.trim()!==email)return;
-
- msg("technicianCheck",error?error.message:"Technician: "+(found?found.display_name:"not found"));
-}
-
 function resetVisitForm(){
 
  [
-  "customer","compound","technicianEmail","requestId","srId",
-  "visitDate","visitTime","equipment","description","specificTime"
+  "customer","compound","unit","technicianEmail","contactNumber","srId",
+  "visitDate","equipment","description"
  ].forEach(id=>{
   document.getElementById(id).value="";
  });
 
- ["type","priority","visitTimePreference","sla"].forEach(id=>{
+ ["type","priority","shift","sla"].forEach(id=>{
 
   const el=document.getElementById(id);
 
@@ -2219,8 +2248,7 @@ function resetVisitForm(){
   }
  });
 
- msg("technicianCheck","");
- handleTimePreferenceChange();
+ fillTimes(document.getElementById("visitTime"),"");
 }
 
 async function addVisit(){
@@ -2234,7 +2262,7 @@ async function addVisit(){
   !document.getElementById("compound").value.trim()||
   !document.getElementById("technicianEmail").value.trim()
  ){
-  msg("addMsg","Customer, Compound and Technician email are required.");
+  msg("addMsg","Customer, Compound and Technician are required.");
   return;
  }
 
@@ -2252,13 +2280,6 @@ async function addVisit(){
   return;
  }
 
- const visitTime=document.getElementById("visitTime").value;
-
- if(!isValidTime(visitTime)){
-  msg("addMsg","A valid Visit Time is required.");
-  return;
- }
-
  const slaText=document.getElementById("sla").value.trim();
  const sla=Number(slaText);
 
@@ -2267,28 +2288,18 @@ async function addVisit(){
   return;
  }
 
- const preference=document.getElementById("visitTimePreference").value;
+ const shift=document.getElementById("shift").value;
 
- if(!["Morning","Night","Specific Time"].includes(preference)){
-  msg("addMsg","Visit Time Preference is required.");
+ if(!SHIFT_HOURS[shift]){
+  msg("addMsg","Shift is required.");
   return;
  }
 
- let specificTime=null;
+ const visitTime=document.getElementById("visitTime").value||null;
 
- if(preference==="Specific Time"){
-
-  specificTime=document.getElementById("specificTime").value;
-
-  if(!specificTime){
-   msg("addMsg","Specific Time is required.");
-   return;
-  }
-
-  if(specificTime<"10:00"||specificTime>"18:00"){
-   msg("addMsg","Specific Time must be between 10:00 and 18:00.");
-   return;
-  }
+ if(visitTime&&!inShift(shift,visitTime)){
+  msg("addMsg","Visit Time does not match the Shift.");
+  return;
  }
 
  button.disabled=true;
@@ -2318,13 +2329,15 @@ async function addVisit(){
 
    p_description:document.getElementById("description").value,
 
-   p_request_id:document.getElementById("requestId").value.trim()||null,
+   p_request_id:document.getElementById("contactNumber").value.trim()||null,
+
+   p_unit:document.getElementById("unit").value.trim()||null,
 
    p_sr_id:srId,
 
-   p_visit_time_preference:preference,
+   p_visit_time_preference:shift,
 
-   p_specific_time:specificTime
+   p_specific_time:null
   });
 
   if(error){
@@ -2385,7 +2398,7 @@ async function searchVisit(){
   }
 
   const specificTime=v.visit_time_preference==="Specific Time"
-   ?`<p>Specific Time: ${safe(String(v.specific_time??"").slice(0,5))}</p>`
+   ?`<p>Specific Time: ${safe(timeLabel(v.specific_time))}</p>`
    :"";
 
   document.getElementById("searchResult").innerHTML=`
@@ -2398,8 +2411,8 @@ async function searchVisit(){
     <p>Latest Update / Status Comment: ${safe(v.latest_update||"No updates yet")}</p>
     <p>Latest Update At: ${safe(formatDateTime(v.latest_update_at))}</p>
     <p>Scheduled Visit Date: ${safe(String(v.date??"").slice(0,10)||"Not specified")}</p>
-    <p>Scheduled Visit Time: ${safe(String(v.visit_time??"").slice(0,5)||"Not specified")}</p>
-    <p>Visit Time Preference: ${safe(v.visit_time_preference||"Not specified")}</p>
+    <p>Scheduled Visit Time: ${safe(timeLabel(v.visit_time)||"Not specified")}</p>
+    <p>Shift: ${safe(v.visit_time_preference||"Not specified")}</p>
     ${specificTime}
    </div>
   `;
